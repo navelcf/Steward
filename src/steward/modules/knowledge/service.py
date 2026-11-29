@@ -210,7 +210,6 @@ class KnowledgeService:
         await self.session.commit()
         return True
 
-
     # 用新的切分参数重建一份文档的索引；评测要对比不同 chunk_size 就靠它。
     # 只重建 chunks，不动 documents 那一行（文件本身没变）。
     async def reindex(
@@ -243,9 +242,7 @@ class KnowledgeService:
 
         parent_rows: list[ParentChunk] = []
         for seq, parent in enumerate(parents):
-            parent_id = hashlib.sha1(
-                f"{doc_id}{parent.section_path}{seq}".encode("utf-8")
-            ).hexdigest()[:16]
+            parent_id = hashlib.sha1(f"{doc_id}{parent.section_path}{seq}".encode("utf-8")).hexdigest()[:16]
             parent_rows.append(
                 ParentChunk(
                     id=parent_id,
@@ -286,8 +283,6 @@ class KnowledgeService:
             children=inserted,
         )
         return inserted
-
-
 
     # 检索：query 向量化 -> 混合检索 -> 返回父块级结果。
     async def search(

@@ -12,7 +12,7 @@ from steward.core.logging import configure_logging, get_logger
 from steward.infra.database import close_database, init_database  # 将数据库连接系统接入了
 
 from steward.common.models import Base
-from steward.modules.auth.models import User
+from steward.modules.auth.models import User, EmailVerification
 from steward.modules.auth.router import router as auth_router
 
 from steward.modules.thread.models import ChatThread
@@ -82,6 +82,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:  # 异步生成器对�
             Memory.__tablename__,
             EvalCaseResult.__tablename__,
             EvalRun.__tablename__,
+            EmailVerification.__tablename__,
         ],
     )
     async with app.state.db_engine.begin() as conn:
@@ -120,7 +121,7 @@ app = FastAPI(
     lifespan=lifespan,
     docs_url="/docs-Navelcf25",
     redoc_url=None,
-    openapi_url="/openapi-Navelcf25.json"
+    openapi_url="/openapi-Navelcf25.json",
 )
 
 # 前端 localhost:3000 要跨域调 8001；Bearer token 走 header，不用 cookie，所以不开 credentials。

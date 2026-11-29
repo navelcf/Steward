@@ -10,8 +10,22 @@ export type Thread = {
     id: string;
     title: string;
     active_workflow: string | null;
+    preset_id: number | null;
     created_at: string;
     updated_at: string;
+};
+
+// 用户导入的酒馆预设；content 是后端解析后的系统提示词。
+export type PromptPreset = {
+    id: number;
+    name: string;
+    content: string;
+    created_at: string;
+};
+
+// 导入接口多返回一个 skipped：告诉用户哪些条目被丢了、为什么。
+export type PresetImportResult = PromptPreset & {
+    skipped: string[];
 };
 
 export type MessageRole = "user" | "assistant" | "tool" | "system";

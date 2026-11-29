@@ -37,11 +37,7 @@ def evaluate_case(case: dict, sources: list[dict]) -> dict:
     recall = 1.0 if any(hits) else 0.0
 
     # precision 看「有用片段排得靠不靠前」：每个命中位置的准确率取平均。
-    precisions = [
-        sum(hits[: i + 1]) / (i + 1)
-        for i, flag in enumerate(hits)
-        if flag
-    ]
+    precisions = [sum(hits[: i + 1]) / (i + 1) for i, flag in enumerate(hits) if flag]
     precision = sum(precisions) / len(precisions) if precisions else 0.0
 
     return {

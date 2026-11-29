@@ -12,6 +12,8 @@ class RegisterIn(BaseModel):
     email: EmailStr
     password: str = Field(min_length=8, max_length=64)
     display_name: str | None = None
+    # 6 位数字；pattern 在入口就拦住 "12345" 和 "abcdef"，不让脏数据进业务层
+    code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
 
 
 # 登录入参；不限制长度上限之外的东西，避免泄露「什么样的密码算合法」。
@@ -34,3 +36,16 @@ class UserOut(BaseModel):
     display_name: str | None
 
     model_config = {"from_attributes": True}
+
+
+# 发码入参；只要邮箱
+class SendCodeIn(BaseModel):
+    email: EmailStr
+
+
+# 发码出参：expires_in 给前端显示"5 分钟内有效"，
+# resend_after 给前端做倒计时，避免两边各写死一个 60
+class SendCodeOut(BaseModel):
+    detail: str = "验证码已发送"
+    expires_in: int
+    resend_after: int

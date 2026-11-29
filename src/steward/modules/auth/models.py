@@ -3,7 +3,9 @@
 
 from __future__ import annotations
 
-from sqlalchemy import BigInteger, Boolean, String
+from datetime import datetime
+
+from sqlalchemy import BigInteger, Boolean, String, DateTime, Integer
 # 大整数类型，8字节，+-9.2e+18，Integer：4字节，SmallInteger：2字节
 # `SMALLINT` 是给「明确知道范围」的列用的，比如「评分 1~5」。
 # PG 的 `BOOLEAN` 还额外接受 `'t'` / `'f'` / `'1'` / `'0'` / `'yes'` / `'no'`
@@ -32,3 +34,25 @@ class User(Base, CreatedAtMixin, UpdatedAtMixin):
     display_name: Mapped[str | None] = mapped_column(String(100), nullable=True)
     # `nullable=True` → 告诉数据库「这列可以为空」
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
+
+
+# 注册验证码；只存哈希，不存明文。
+# 继承 CreatedAtMixin 是为了「限流按时间窗口统计」和「取最新一条」，
+# 不需要 updated_at，所以不继承 UpdatedAtMixin。
+class EmailVerification(Base, CreatedAtMixin):
+    __tablename__ = "email_verifications"
+
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    # 不 unique：同一个邮箱会有多条历史记录，靠 id 倒序取最新
+    email: Mapped[str] = mapped_column(String(255), index=True)
+    # 64 位十六进制，刚好是 sha256 的长度
+    code_hash: Mapped[str] = mapped_column(String(64))
+    # 以后加「改密码」「换邮箱」时复用这张表，不用再建一张
+    purpose: Mapped[str] = mapped_column(String(20), default="register", server_default="register")
+    # 错误次数；到上限就作废，必须重新发码
+    attempts: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    # 用掉的时间；非空就代表这个码已经不能再用（防重放、防并发双花）
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 请求来源 IP，用于限流；允许为空，因为本地调试可能拿不到
+    request_ip: Mapped[str | None] = mapped_column(String(64), nullable=True)

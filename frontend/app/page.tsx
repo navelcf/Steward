@@ -8,6 +8,7 @@ import {
     BookOpen,
     Menu,
     PanelRight,
+    SlidersHorizontal,
     Sparkles,
     X,
 } from "lucide-react";
@@ -16,6 +17,7 @@ import ChatMessage from "@/components/ChatMessage";
 import Composer from "@/components/Composer";
 import ApprovalCard from "@/components/ApprovalCard";
 import Inspector from "@/components/Inspector";
+import PresetDialog from "@/components/PresetDialog";
 import BrandMark from "@/components/BrandMark";
 import ThemeToggle from "@/components/ThemeToggle";
 import {
@@ -91,6 +93,7 @@ export default function WorkspacePage() {
     const [focusedMessageId, setFocusedMessageId] = useState<string | null>(null);
     const [activeSourceId, setActiveSourceId] = useState<string | null>(null);
     const [inspectorOpen, setInspectorOpen] = useState(false);
+    const [presetOpen, setPresetOpen] = useState(false);
     const [inspectorTab, setInspectorTab] = useState<"sources" | "trace">("sources");
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [user, setUser] = useState<User | null>(null);
@@ -535,6 +538,11 @@ export default function WorkspacePage() {
         }
     }, []);
 
+    // 预设绑定成功后，用返回的 thread 原地替换，不重新拉列表。
+    const handlePresetBound = useCallback((thread: Thread) => {
+        setThreads((prev) => prev.map((item) => (item.id === thread.id ? thread : item)));
+    }, []);
+
     const handleLogout = useCallback(() => {
         abortRef.current?.abort();
         clearToken();
@@ -635,6 +643,19 @@ export default function WorkspacePage() {
                                 : "直接输入问题，会自动开一个新会话"}
                         </p>
                     </div>
+
+                    <button
+                        type="button"
+                        onClick={() => setPresetOpen(true)}
+                        className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-xs text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        aria-label="提示词预设"
+                    >
+                        <SlidersHorizontal className="size-3.5" />
+                        <span className="hidden sm:inline">预设</span>
+                        {activeThread?.preset_id != null && (
+                            <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+                        )}
+                    </button>
 
                     <Link
                         href="/knowledge"
@@ -793,6 +814,14 @@ export default function WorkspacePage() {
                 activeSourceId={activeSourceId}
                 onSelectSource={setActiveSourceId}
                 runId={panel.runId}
+            />
+
+            <PresetDialog
+                open={presetOpen}
+                onClose={() => setPresetOpen(false)}
+                threadId={activeId}
+                activePresetId={activeThread?.preset_id ?? null}
+                onBound={handlePresetBound}
             />
         </div>
     );

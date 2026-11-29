@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from pydantic import Field, computed_field
+from pydantic import Field, computed_field, model_validator
 
 # `Field` 是 Pydantic 的一个函数，
 # 返回一个「字段描述」给字段挂上
@@ -193,6 +193,30 @@ class RagSettings(EnvSettings):
     min_score: float = Field(alias="RAG_MIN_SCORE", default=0.35, ge=0.0, le=1.0)
 
 
+class MailSettings(EnvSettings):
+    # 阿里云邮件推送；换服务商只改 .env 的 host/port，代码不动。
+    host: str = Field(alias="SMTP_HOST", default="smtpdm.aliyun.com")
+    port: int = Field(alias="SMTP_PORT", default=465)
+    # 故意不给默认值：忘配就启动失败，比线上发不出信才发现强
+    username: str = Field(alias="SMTP_USER", min_length=1)
+    password: str = Field(alias="SMTP_PASSWORD", min_length=1)
+    from_addr: str = Field(alias="MAIL_FROM", min_length=1)
+    from_name: str = Field(alias="MAIL_FROM_NAME", default="Steward")
+    # 465 = 连上就 TLS；587/80 才用 start_tls
+    use_tls: bool = Field(alias="SMTP_USE_TLS", default=True)
+    timeout: int = Field(alias="SMTP_TIMEOUT", default=10)
+    code_ttl_minutes: int = Field(alias="MAIL_CODE_TTL_MINUTES", default=5)
+    resend_seconds: int = Field(alias="MAIL_RESEND_SECONDS", default=60)
+
+    @model_validator(mode="after")
+    def _check_sender(self) -> "MailSettings":
+        # 阿里云硬要求：登录名和发信地址必须一致，否则 535。
+        # 换到允许「代发」的服务商时，删掉这个校验即可。
+        if self.from_addr != self.username:
+            raise ValueError("MAIL_FROM 必须与 SMTP_USER 一致")
+        return self
+
+
 class Settings(BaseSettings):
     app: AppSettings = Field(default_factory=AppSettings)
     db: DatabaseSettings = Field(default_factory=DatabaseSettings)
@@ -202,6 +226,7 @@ class Settings(BaseSettings):
     milvus: MilvusSettings = Field(default_factory=MilvusSettings)
     embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)
     rag: RagSettings = Field(default_factory=RagSettings)
+    mail: MailSettings = Field(default_factory=MailSettings)
 
 
 settings = Settings()

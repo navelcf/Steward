@@ -25,7 +25,6 @@ async def retrieve_sources(
     vector = embed_texts([query])[0]
     hits = hybrid_search(milvus, query, vector, user_id, top_k, doc_ids)
 
-
     dense_echo = milvus.search(
         collection_name=settings.milvus.collection,
         data=[vector],
@@ -38,7 +37,6 @@ async def retrieve_sources(
     if not dense_echo[0]:
         logger.info("检索判为无答案", query_len=len(query))
         return []
-
 
     if not hits:
         return []

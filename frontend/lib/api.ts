@@ -2,6 +2,8 @@ import type {
     ApprovalRecord,
     ChatMessage,
     DocumentRow,
+    PresetImportResult,
+    PromptPreset,
     SearchResult,
     Source,
     StreamEvent,
@@ -104,12 +106,33 @@ export async function login(email: string, password: string): Promise<string> {
     return data.access_token;
 }
 
-export async function register(email: string, password: string, displayName?: string): Promise<User> {
+// 发码接口的返回：expires_in 用来提示有效期，resend_after 用来做倒计时。
+// 倒计时秒数由后端给，前端不写死，改策略时不用重新构建前端。
+export type CodeIssued = {
+    detail: string;
+    expires_in: number;
+    resend_after: number;
+};
+
+export async function sendEmailCode(email: string): Promise<CodeIssued> {
+    return request<CodeIssued>("/api/v1/auth/email-code", {
+        method: "POST",
+        body: JSON.stringify({ email }),
+    });
+}
+
+export async function register(
+    email: string,
+    password: string,
+    code: string,
+    displayName?: string
+): Promise<User> {
     return request<User>("/api/v1/auth/register", {
         method: "POST",
         body: JSON.stringify({
             email,
             password,
+            code,
             display_name: displayName?.trim() || null,
         }),
     });
@@ -117,6 +140,32 @@ export async function register(email: string, password: string, displayName?: st
 
 export function getMe(): Promise<User> {
     return request<User>("/api/v1/auth/me");
+}
+
+// ============ 提示词预设 ============
+
+export function listPresets(): Promise<PromptPreset[]> {
+    return request<PromptPreset[]>("/api/v1/presets");
+}
+
+// raw 是酒馆预设文件的原始 JSON 文本；解析交给后端，前端不重复实现一遍规则。
+export function importPreset(name: string, raw: string): Promise<PresetImportResult> {
+    return request<PresetImportResult>("/api/v1/presets", {
+        method: "POST",
+        body: JSON.stringify({ name, raw }),
+    });
+}
+
+export function deletePreset(presetId: number): Promise<void> {
+    return request<void>(`/api/v1/presets/${presetId}`, { method: "DELETE" });
+}
+
+// presetId 传 null 表示解绑，回到默认系统提示词。
+export function setThreadPreset(threadId: string, presetId: number | null): Promise<Thread> {
+    return request<Thread>(`/api/v1/threads/${threadId}/preset`, {
+        method: "PUT",
+        body: JSON.stringify({ preset_id: presetId }),
+    });
 }
 
 // ============ 会话 ============

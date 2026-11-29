@@ -21,17 +21,10 @@ class EvalRepository:
     # 按 label 取最近一次 run；对比时用。
     async def latest_by_label(self, label: str) -> EvalRun | None:
         return await self.session.scalar(
-            select(EvalRun)
-            .where(EvalRun.label == label)
-            .order_by(EvalRun.created_at.desc())
-            .limit(1)
+            select(EvalRun).where(EvalRun.label == label).order_by(EvalRun.created_at.desc()).limit(1)
         )
 
     async def list_runs(self, limit: int) -> list[EvalRun]:
         return list(
-            (
-                await self.session.scalars(
-                    select(EvalRun).order_by(EvalRun.created_at.desc()).limit(limit)
-                )
-            ).all()
+            (await self.session.scalars(select(EvalRun).order_by(EvalRun.created_at.desc()).limit(limit))).all()
         )

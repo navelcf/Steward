@@ -1,0 +1,359 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, FileJson, Loader2, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { deletePreset, importPreset, listPresets, setThreadPreset } from "@/lib/api";
+import type { PresetImportResult, PromptPreset, Thread } from "@/lib/types";
+import { formatRelative } from "@/lib/format";
+import { cn } from "@/lib/cn";
+
+type Props = {
+    open: boolean;
+    onClose: () => void;
+    // 当前会话；为空时只能管理预设，不能绑定
+    threadId: string | null;
+    activePresetId: number | null;
+    // 绑定/解绑成功后把新的 thread 交给父组件，避免再拉一次列表
+    onBound: (thread: Thread) => void;
+};
+
+export default function PresetDialog({ open, onClose, threadId, activePresetId, onBound }: Props) {
+    const [presets, setPresets] = useState<PromptPreset[]>([]);
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
+    const [name, setName] = useState("");
+    const [raw, setRaw] = useState("");
+    const [importing, setImporting] = useState(false);
+    const [feedback, setFeedback] = useState<PresetImportResult | null>(null);
+    const [binding, setBinding] = useState<number | null>(null);
+    const [deleting, setDeleting] = useState<number | null>(null);
+    const fileRef = useRef<HTMLInputElement>(null);
+
+    // 事件处理里调用：失败只影响列表，不打断当前操作
+    const refresh = useCallback(async () => {
+        try {
+            setPresets(await listPresets());
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "预设加载失败");
+        }
+    }, []);
+
+    // 每次打开都重新拉一次：可能在其他标签页改过。
+    // 这里用 promise 链而不是 async 函数，避免在 effect 里同步 setState（React 19 规则）。
+    useEffect(() => {
+        if (!open) return;
+        let cancelled = false;
+        listPresets()
+            .then((rows) => {
+                if (cancelled) return;
+                setPresets(rows);
+                setLoading(false);
+            })
+            .catch((err: unknown) => {
+                if (cancelled) return;
+                setError(err instanceof Error ? err.message : "预设加载失败");
+                setLoading(false);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [open]);
+
+    // Esc 关闭
+    useEffect(() => {
+        if (!open) return;
+        const onKey = (event: KeyboardEvent) => {
+            if (event.key === "Escape") onClose();
+        };
+        window.addEventListener("keydown", onKey);
+        return () => window.removeEventListener("keydown", onKey);
+    }, [open, onClose]);
+
+    async function handleFile(event: React.ChangeEvent<HTMLInputElement>) {
+        const file = event.target.files?.[0];
+        if (!file) return;
+        setError("");
+        try {
+            const text = await file.text();
+            setRaw(text);
+            // 文件名去掉 .json 当默认预设名，用户可以改
+            if (!name.trim()) setName(file.name.replace(/\.json$/i, ""));
+        } catch {
+            setError("读取文件失败，可以直接把 JSON 粘贴到下面的输入框");
+        } finally {
+            // 允许重复选同一个文件
+            event.target.value = "";
+        }
+    }
+
+    async function handleImport() {
+        setError("");
+        setFeedback(null);
+        if (!name.trim()) {
+            setError("给预设起个名字");
+            return;
+        }
+        if (!raw.trim()) {
+            setError("先粘贴或选择一份预设 JSON");
+            return;
+        }
+
+        setImporting(true);
+        try {
+            const result = await importPreset(name.trim(), raw);
+            setFeedback(result);
+            setName("");
+            setRaw("");
+            await refresh();
+            // 已经在某个会话里就顺手绑上，省一次点击
+            if (threadId) {
+                const thread = await setThreadPreset(threadId, result.id);
+                onBound(thread);
+            }
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "导入失败");
+        } finally {
+            setImporting(false);
+        }
+    }
+
+    async function handleBind(presetId: number | null) {
+        if (!threadId) return;
+        setError("");
+        setBinding(presetId ?? -1);
+        try {
+            const thread = await setThreadPreset(threadId, presetId);
+            onBound(thread);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "绑定失败");
+        } finally {
+            setBinding(null);
+        }
+    }
+
+    async function handleDelete(presetId: number) {
+        setError("");
+        setDeleting(presetId);
+        try {
+            await deletePreset(presetId);
+            // 删的正好是当前会话用的：顺手解绑，避免 header 还显示一个不存在的名字
+            if (activePresetId === presetId && threadId) {
+                const thread = await setThreadPreset(threadId, null);
+                onBound(thread);
+            }
+            await refresh();
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "删除失败");
+        } finally {
+            setDeleting(null);
+        }
+    }
+
+    if (!open) return null;
+
+    return (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6">
+            <button
+                type="button"
+                aria-label="关闭"
+                onClick={onClose}
+                className="absolute inset-0 bg-foreground/25 backdrop-blur-[2px]"
+            />
+
+            <div
+                role="dialog"
+                aria-modal="true"
+                aria-label="提示词预设"
+                className="fade-up relative flex max-h-[86vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border bg-card shadow-xl"
+            >
+                <header className="flex items-center gap-2 border-b px-4 py-3">
+                    <SlidersHorizontal className="size-4 shrink-0 text-muted-foreground" />
+                    <h2 className="shrink-0 whitespace-nowrap text-sm font-medium tracking-tight">提示词预设</h2>
+                    <span className="hidden text-[10px] text-muted-foreground sm:inline">
+                        只影响当前会话的语气与人设，不会改动检索和引用规则
+                    </span>
+                    <button
+                        type="button"
+                        onClick={onClose}
+                        className="ml-auto rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                        aria-label="关闭"
+                    >
+                        <X className="size-4" />
+                    </button>
+                </header>
+
+                <div className="scroll-slim min-h-0 flex-1 overflow-y-auto px-4 py-4">
+                    {/* 当前绑定 */}
+                    <div className="mb-4 rounded-xl border bg-muted/30 px-3 py-2.5">
+                        <p className="text-[11px] text-muted-foreground">
+                            {threadId
+                                ? activePresetId
+                                    ? "当前会话：已启用自定义预设"
+                                    : "当前会话：使用默认系统提示词"
+                                : "还没有会话。先发一条消息，再回来绑定预设。"}
+                        </p>
+                        {activePresetId !== null && threadId && (
+                            <button
+                                type="button"
+                                onClick={() => handleBind(null)}
+                                disabled={binding !== null}
+                                className="mt-1.5 text-[11px] font-medium text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground disabled:opacity-60"
+                            >
+                                取消绑定，回到默认
+                            </button>
+                        )}
+                    </div>
+
+                    {/* 已导入列表 */}
+                    <div className="space-y-2">
+                        {loading && (
+                            <div className="flex items-center gap-2 px-1 py-3 text-[11px] text-muted-foreground">
+                                <Loader2 className="size-3.5 animate-spin" />
+                                正在加载…
+                            </div>
+                        )}
+
+                        {!loading && presets.length === 0 && (
+                            <p className="px-1 py-3 text-[11px] text-muted-foreground">
+                                还没有导入过预设。下面粘一份酒馆的预设 JSON 试试。
+                            </p>
+                        )}
+
+                        {presets.map((preset) => {
+                            const active = preset.id === activePresetId;
+                            return (
+                                <div
+                                    key={preset.id}
+                                    className={cn(
+                                        "flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors",
+                                        active ? "border-primary/40 bg-primary/5" : "bg-card"
+                                    )}
+                                >
+                                    <FileJson className="size-4 shrink-0 text-muted-foreground" />
+
+                                    <div className="min-w-0 flex-1">
+                                        <div className="flex items-center gap-1.5">
+                                            <span className="truncate text-xs font-medium">{preset.name}</span>
+                                            {active && (
+                                                <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+                                                    <Check className="size-2.5" />
+                                                    使用中
+                                                </span>
+                                            )}
+                                        </div>
+                                        <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                                            {preset.content.length} 字 · 导入于 {formatRelative(preset.created_at)}
+                                        </p>
+                                    </div>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => handleBind(preset.id)}
+                                        disabled={!threadId || active || binding !== null}
+                                        className="shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-accent disabled:opacity-50"
+                                    >
+                                        {binding === preset.id ? "应用中…" : active ? "已应用" : "应用到当前会话"}
+                                    </button>
+
+                                    <button
+                                        type="button"
+                                        onClick={() => handleDelete(preset.id)}
+                                        disabled={deleting !== null}
+                                        className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+                                        aria-label={`删除 ${preset.name}`}
+                                    >
+                                        {deleting === preset.id ? (
+                                            <Loader2 className="size-3.5 animate-spin" />
+                                        ) : (
+                                            <Trash2 className="size-3.5" />
+                                        )}
+                                    </button>
+                                </div>
+                            );
+                        })}
+                    </div>
+
+                    {/* 导入 */}
+                    <div className="mt-5 border-t pt-4">
+                        <div className="mb-2 flex items-center justify-between">
+                            <h3 className="text-xs font-medium">导入酒馆预设</h3>
+                            <button
+                                type="button"
+                                onClick={() => fileRef.current?.click()}
+                                className="inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            >
+                                <Upload className="size-3" />
+                                选择 .json
+                            </button>
+                            <input
+                                ref={fileRef}
+                                type="file"
+                                accept=".json,application/json"
+                                onChange={handleFile}
+                                className="hidden"
+                            />
+                        </div>
+
+                        <input
+                            value={name}
+                            onChange={(event) => setName(event.target.value)}
+                            maxLength={100}
+                            placeholder="预设名称，例如：温和讲解风格"
+                            className="w-full rounded-lg border bg-card px-3 py-2 text-xs outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/10"
+                        />
+
+                        <textarea
+                            value={raw}
+                            onChange={(event) => setRaw(event.target.value)}
+                            rows={5}
+                            spellCheck={false}
+                            placeholder='把 preset.json 的内容粘到这里，或者点右上角「选择 .json」'
+                            className="mt-2 w-full resize-y rounded-lg border bg-card px-3 py-2 font-mono text-[11px] leading-relaxed outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/10"
+                        />
+
+                        <div className="mt-2 flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                onClick={handleImport}
+                                disabled={importing}
+                                className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-xs font-medium text-primary-foreground transition-transform active:scale-[0.985] disabled:opacity-60"
+                            >
+                                {importing ? <Loader2 className="size-3.5 animate-spin" /> : <FileJson className="size-3.5" />}
+                                {importing ? "解析中…" : "导入"}
+                            </button>
+                            <span className="text-[10px] text-muted-foreground">
+                                只取 system 提示词；角色卡、世界书、深度注入会跳过
+                            </span>
+                        </div>
+
+                        {feedback && (
+                            <div className="mt-3 rounded-lg border border-primary/25 bg-primary/5 px-3 py-2">
+                                <p className="text-[11px] font-medium">
+                                    「{feedback.name}」导入成功：解析出 {feedback.content.length} 字
+                                </p>
+                                {feedback.skipped.length > 0 && (
+                                    <p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">
+                                        跳过 {feedback.skipped.length} 项：{feedback.skipped.slice(0, 4).join("、")}
+                                        {feedback.skipped.length > 4 ? " 等" : ""}
+                                    </p>
+                                )}
+                                {feedback.content.length > 12000 && (
+                                    <p className="mt-1 text-[10px] leading-relaxed text-waiting-foreground">
+                                        这份预设偏长，每轮大约多消耗 {Math.round((feedback.content.length * 0.8) / 1000)}k
+                                        token，也会挤压检索结果的位置，建议精简后再用。
+                                    </p>
+                                )}
+                            </div>
+                        )}
+                    </div>
+
+                    {error && (
+                        <p className="mt-3 rounded-lg border border-destructive/25 bg-destructive/5 px-3 py-2 text-[11px] leading-relaxed text-destructive">
+                            {error}
+                        </p>
+                    )}
+                </div>
+            </div>
+        </div>
+    );
+}

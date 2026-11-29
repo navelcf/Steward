@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import BrandMark from "@/components/BrandMark";
 import ThemeToggle from "@/components/ThemeToggle";
-import { getToken, login, register, setToken } from "@/lib/api";
+import { getToken, login, register, sendEmailCode, setToken } from "@/lib/api";
 import { cn } from "@/lib/cn";
 
 type Mode = "login" | "register";
@@ -25,6 +25,9 @@ export default function LoginPage() {
     const [password, setPassword] = useState("");
     const [confirm, setConfirm] = useState("");
     const [displayName, setDisplayName] = useState("");
+    const [code, setCode] = useState("");
+    const [cooldown, setCooldown] = useState(0);
+    const [sending, setSending] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
@@ -33,6 +36,33 @@ export default function LoginPage() {
     useEffect(() => {
         if (getToken()) router.replace("/");
     }, [router]);
+
+    // 倒计时：每减 1 重建一次定时器，卸载时清掉，避免切页面后还在跑。
+    useEffect(() => {
+        if (cooldown <= 0) return;
+        const timer = window.setTimeout(() => setCooldown((value) => value - 1), 1000);
+        return () => window.clearTimeout(timer);
+    }, [cooldown]);
+
+    // 发验证码：冷却秒数以后端返回为准，前端不写死 60。
+    async function sendCode() {
+        setError("");
+        const target = email.trim();
+        if (!target) {
+            setError("请先填写邮箱");
+            return;
+        }
+
+        setSending(true);
+        try {
+            const issued = await sendEmailCode(target);
+            setCooldown(issued.resend_after);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "验证码发送失败");
+        } finally {
+            setSending(false);
+        }
+    }
 
     async function submit(event: React.FormEvent) {
         event.preventDefault();
@@ -47,12 +77,16 @@ export default function LoginPage() {
                 setError("两次输入的密码不一致");
                 return;
             }
+            if (!/^\d{6}$/.test(code)) {
+                setError("请输入 6 位邮箱验证码");
+                return;
+            }
         }
 
         setBusy(true);
         try {
             if (mode === "register") {
-                await register(email, password, displayName);
+                await register(email.trim(), password, code, displayName);
             }
             const token = await login(email, password);
             setToken(token);
@@ -69,6 +103,9 @@ export default function LoginPage() {
         setError("");
         setPassword("");
         setConfirm("");
+        setCode("");
+        // 不清 cooldown：倒计时是「多久后能给同一个邮箱再发」，
+        // 和当前在哪个 tab 无关，清了反而会诱导用户去撞 429。
     }
 
     return (
@@ -159,7 +196,9 @@ export default function LoginPage() {
                             {mode === "login" ? "欢迎回来" : "创建账号"}
                         </h2>
                         <p className="text-sm text-muted-foreground">
-                            {mode === "login" ? "用邮箱登录，继续你的工作台。" : "注册后会直接登录，无需邮箱验证。"}
+                            {mode === "login"
+                                ? "用邮箱登录，继续你的工作台。"
+                                : "会往你的邮箱发一封验证码，验证后即可登录。"}
                         </p>
                     </div>
 
@@ -219,6 +258,37 @@ export default function LoginPage() {
                                 className="w-full rounded-lg border bg-card px-3 py-2.5 text-sm outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/10"
                             />
                         </div>
+
+                        {mode === "register" && (
+                            <div className="space-y-1.5">
+                                <label htmlFor="code" className="text-xs font-medium">
+                                    邮箱验证码
+                                </label>
+                                <div className="flex gap-2">
+                                    <input
+                                        id="code"
+                                        inputMode="numeric"
+                                        autoComplete="one-time-code"
+                                        maxLength={6}
+                                        required
+                                        value={code}
+                                        onChange={(event) =>
+                                            setCode(event.target.value.replace(/\D/g, "").slice(0, 6))
+                                        }
+                                        placeholder="6 位数字"
+                                        className="w-full rounded-lg border bg-card px-3 py-2.5 text-sm tracking-[0.2em] outline-none transition-colors focus:border-primary focus:ring-2 focus:ring-primary/10"
+                                    />
+                                    <button
+                                        type="button"
+                                        onClick={sendCode}
+                                        disabled={cooldown > 0 || sending}
+                                        className="shrink-0 rounded-lg border bg-card px-3 text-xs font-medium text-muted-foreground transition-colors hover:text-foreground disabled:opacity-60"
+                                    >
+                                        {sending ? "发送中" : cooldown > 0 ? `${cooldown}s` : "获取验证码"}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
 
                         <div className="space-y-1.5">
                             <label htmlFor="password" className="text-xs font-medium">

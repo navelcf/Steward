@@ -4,20 +4,39 @@
 # 它不知道什么是事务、什么是哈希、什么是唯一约束。
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from steward.common.deps import get_current_user
 from steward.infra.database import get_session
 from steward.modules.auth.models import User
-from steward.modules.auth.schemas import LoginIn, RegisterIn, TokenOut, UserOut
-from steward.modules.auth.service import AuthError, AuthService
+from steward.modules.auth.schemas import LoginIn, RegisterIn, SendCodeIn, SendCodeOut, TokenOut, UserOut
+from steward.modules.auth.service import AuthError, AuthService, RateLimitError
+from steward.common.net import client_ip
 
 # prefix 写全，main.py 里 include_router 时不要再叠 prefix，否则路径会变成 /api/v1/api/v1/auth/...
 router = APIRouter(prefix="/api/v1/auth", tags=["auth"])  # 造一个路由组
 # 这个组里所有接口，路径前面自动加这一段。
 # 写的是 `@router.post("/register")`，实际路径是 `/api/v1/auth/register`。
 # `tags=["auth"]`：在 `/docs` 里归到「auth」这一组，页面上的折叠项。
+
+
+# 发注册验证码：202 Accepted 而不是 200 —— 请求已受理，但信还在路上。
+@router.post("/email-code", response_model=SendCodeOut, status_code=status.HTTP_202_ACCEPTED)
+async def send_email_code(
+    body: SendCodeIn,
+    request: Request,
+    session: AsyncSession = Depends(get_session),
+) -> SendCodeOut:
+    try:
+        issued = await AuthService(session).send_register_code(str(body.email), client_ip(request))
+    except RateLimitError as exc:
+        # 必须放在 AuthError 之前：子类先捕获，否则会被父类吃掉变成 400
+        raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(exc)) from exc
+    except AuthError as exc:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc
+
+    return SendCodeOut(expires_in=issued.expires_in, resend_after=issued.resend_after)
 
 
 # 注册成功返回 201，响应按 UserOut 过滤（不含 password_hash）。

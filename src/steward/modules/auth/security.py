@@ -13,11 +13,19 @@ from pwdlib import PasswordHash
 # PasswordHash是一个类
 from steward.core.config import settings
 
+import hashlib
+import hmac
+import secrets
+
+
 password_hash = PasswordHash.recommended()
 # pwdlib 的 PasswordHash.recommended() 默认挑 argon2id
 # password_hash是PasswordHash类的实例
 ALGORITHM = "HS256"
 # HS256：HMAC + SHA256，对称签名算法。签名和验签用同一把密钥（就是settings.auth.secret）
+
+
+
 
 
 # 把 JWT 相关异常收敛成自己的异常类型，上层只认 TokenError。
@@ -63,3 +71,22 @@ def decode_token(token: str) -> int:  # `decode` 内部有一行 `if exp <= now`
     if subject is None:
         raise TokenError("登录已失效")
     return int(subject)  # 判断还没有结束，还要去数据库查这个用户的真实情况
+
+
+# 6 位数字，前导零要保留（"000123" 也是合法码）。
+# 用 secrets 不用 random：random 是可预测的伪随机，能被反推出下一个值。
+def generate_code() -> str:
+    return f"{secrets.randbelow(1_000_000):06d}"
+
+
+# HMAC-SHA256：密钥用 JWT_SECRET 当 pepper。
+# 为什么不是裸 sha256：6 位空间只有 100 万，裸哈希用彩虹表秒破。
+def hash_code(email: str, code: str) -> str:
+    message = f"{email}:{code}".encode("utf-8")
+    return hmac.new(settings.auth.secret.encode("utf-8"), message, hashlib.sha256).hexdigest()
+
+
+# 常数时间比较：普通的 == 会在第一个不同字符处提前返回，
+# 攻击者能靠响应时间差一位一位试出来。
+def verify_code(email: str, code: str, expected_hash: str) -> bool:
+    return hmac.compare_digest(hash_code(email, code), expected_hash)
