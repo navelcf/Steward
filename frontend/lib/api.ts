@@ -122,10 +122,10 @@ export type CodeIssued = {
     resend_after: number;
 };
 
-export async function sendEmailCode(email: string): Promise<CodeIssued> {
+export async function sendEmailCode(email: string, turnstileToken = ""): Promise<CodeIssued> {
     return request<CodeIssued>("/api/v1/auth/email-code", {
         method: "POST",
-        body: JSON.stringify({ email }),
+        body: JSON.stringify({ email, turnstile_token: turnstileToken }),
     });
 }
 

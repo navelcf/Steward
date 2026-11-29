@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
     ArrowRight,
@@ -13,10 +13,16 @@ import {
 } from "lucide-react";
 import BrandMark from "@/components/BrandMark";
 import ThemeToggle from "@/components/ThemeToggle";
+import Turnstile, { type TurnstileHandle } from "@/components/Turnstile";
 import { getToken, login, register, sendEmailCode, setToken } from "@/lib/api";
 import { cn } from "@/lib/cn";
 
 type Mode = "login" | "register";
+
+// sitekey 是公开值，构建时内联；留空则不渲染 widget（配合后端 TURNSTILE_ENABLED=false）
+const TURNSTILE_SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
+// 必须和后端 TURNSTILE_ACTION 一致
+const TURNSTILE_ACTION = "send-code";
 
 export default function LoginPage() {
     const router = useRouter();
@@ -28,6 +34,9 @@ export default function LoginPage() {
     const [code, setCode] = useState("");
     const [cooldown, setCooldown] = useState(0);
     const [sending, setSending] = useState(false);
+    // 人机验证 token：一次性，提交后必须重置 widget 才能拿新的
+    const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+    const turnstileRef = useRef<TurnstileHandle | null>(null);
     const [showPassword, setShowPassword] = useState(false);
     const [error, setError] = useState("");
     const [busy, setBusy] = useState(false);
@@ -52,15 +61,23 @@ export default function LoginPage() {
             setError("请先填写邮箱");
             return;
         }
+        // 配了 sitekey 就必须先过验证；没配说明后端也关着，不拦
+        if (TURNSTILE_SITE_KEY && !turnstileToken) {
+            setError("请先完成人机验证");
+            return;
+        }
 
         setSending(true);
         try {
-            const issued = await sendEmailCode(target);
+            const issued = await sendEmailCode(target, turnstileToken ?? "");
             setCooldown(issued.resend_after);
         } catch (err) {
             setError(err instanceof Error ? err.message : "验证码发送失败");
         } finally {
             setSending(false);
+            // token 是一次性的：不管成功还是失败，都换一张新的。
+            // 不重置的话，下一次点击必然收到 timeout-or-duplicate。
+            turnstileRef.current?.reset();
         }
     }
 
@@ -104,6 +121,7 @@ export default function LoginPage() {
         setPassword("");
         setConfirm("");
         setCode("");
+        setTurnstileToken(null);
         // 不清 cooldown：倒计时是「多久后能给同一个邮箱再发」，
         // 和当前在哪个 tab 无关，清了反而会诱导用户去撞 429。
     }
@@ -287,6 +305,17 @@ export default function LoginPage() {
                                         {sending ? "发送中" : cooldown > 0 ? `${cooldown}s` : "获取验证码"}
                                     </button>
                                 </div>
+
+                                {/* 人机验证：只保护发码，注册那一步不需要 */}
+                                {TURNSTILE_SITE_KEY && (
+                                    <Turnstile
+                                        siteKey={TURNSTILE_SITE_KEY}
+                                        action={TURNSTILE_ACTION}
+                                        onToken={setTurnstileToken}
+                                        handleRef={turnstileRef}
+                                        className="mt-1 flex justify-start"
+                                    />
+                                )}
                             </div>
                         )}
 

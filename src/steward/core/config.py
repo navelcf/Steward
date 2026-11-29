@@ -216,6 +216,29 @@ class MailSettings(EnvSettings):
             raise ValueError("MAIL_FROM 必须与 SMTP_USER 一致")
         return self
 
+# Cloudflare Turnstile：只保护「获取验证码」这种有外部成本的入口。
+class TurnstileSettings(EnvSettings):
+    enabled: bool = Field(alias="TURNSTILE_ENABLED", default=False)
+    secret_key: str = Field(alias="TURNSTILE_SECRET_KEY", default="")
+    verify_url: str = Field(
+        alias="TURNSTILE_VERIFY_URL",
+        default="https://challenges.cloudflare.com/turnstile/v0/siteverify",
+    )
+    # 5 秒够了；再久用户点一次按钮要等半天
+    timeout: float = Field(alias="TURNSTILE_TIMEOUT", default=5.0)
+    # 必须和前端 widget 的 data-action 一致，防止以后多场景复用时 token 串用
+    expected_action: str = Field(alias="TURNSTILE_ACTION", default="send-code")
+
+
+# Cloudflare 官方公开的测试密钥，只能本地用
+TURNSTILE_TEST_KEYS = frozenset(
+    {
+        "1x0000000000000000000000000000000AA",  # 永远通过
+        "2x0000000000000000000000000000000AA",  # 永远失败
+        "3x0000000000000000000000000000000AA",  # 触发 timeout-or-duplicate
+    }
+)
+
 
 class Settings(BaseSettings):
     app: AppSettings = Field(default_factory=AppSettings)
@@ -227,6 +250,26 @@ class Settings(BaseSettings):
     embedding: EmbeddingSettings = Field(default_factory=EmbeddingSettings)
     rag: RagSettings = Field(default_factory=RagSettings)
     mail: MailSettings = Field(default_factory=MailSettings)
+    turnstile: TurnstileSettings = Field(default_factory=TurnstileSettings)
+
+
+    @model_validator(mode="after")
+    def _check_turnstile(self) -> "Settings":
+        # 开了验证却没密钥：Cloudflare 会返回 400，所有发码请求全挂。
+        # 在启动时报错，比线上"点一次报一次错"好排查得多。
+        if self.turnstile.enabled and not self.turnstile.secret_key.strip():
+            raise ValueError("TURNSTILE_ENABLED=true 时必须配置 TURNSTILE_SECRET_KEY")
+
+        # 测试密钥 + 生产环境 = 人机验证形同虚设，而且面板上看不出来。
+        # APP_DEBUG=true 时放行，方便本地调试。
+        if (
+            self.turnstile.enabled
+            and self.turnstile.secret_key in TURNSTILE_TEST_KEYS
+            and not self.app.debug
+        ):
+            raise ValueError("Cloudflare 测试密钥只能配合 APP_DEBUG=true 使用")
+
+        return self
 
 
 settings = Settings()

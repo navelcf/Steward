@@ -21,7 +21,6 @@ router = APIRouter(prefix="/api/v1/auth", tags=["auth"])  # 造一个路由组
 # `tags=["auth"]`：在 `/docs` 里归到「auth」这一组，页面上的折叠项。
 
 
-# 发注册验证码：202 Accepted 而不是 200 —— 请求已受理，但信还在路上。
 @router.post("/email-code", response_model=SendCodeOut, status_code=status.HTTP_202_ACCEPTED)
 async def send_email_code(
     body: SendCodeIn,
@@ -29,9 +28,12 @@ async def send_email_code(
     session: AsyncSession = Depends(get_session),
 ) -> SendCodeOut:
     try:
-        issued = await AuthService(session).send_register_code(str(body.email), client_ip(request))
+        issued = await AuthService(session).send_register_code(
+            str(body.email),
+            client_ip(request),
+            body.turnstile_token,
+        )
     except RateLimitError as exc:
-        # 必须放在 AuthError 之前：子类先捕获，否则会被父类吃掉变成 400
         raise HTTPException(status.HTTP_429_TOO_MANY_REQUESTS, str(exc)) from exc
     except AuthError as exc:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, str(exc)) from exc

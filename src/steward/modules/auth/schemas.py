@@ -38,9 +38,11 @@ class UserOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
-# 发码入参；只要邮箱
+# 发码入参；turnstile_token 由前端 widget 产出，一次性
 class SendCodeIn(BaseModel):
     email: EmailStr
+    # 默认空字符串：关闭 Turnstile 时不传也能用，逻辑在 service 里判断
+    turnstile_token: str = ""
 
 
 # 发码出参：expires_in 给前端显示"5 分钟内有效"，
@@ -49,3 +51,6 @@ class SendCodeOut(BaseModel):
     detail: str = "验证码已发送"
     expires_in: int
     resend_after: int
+
+
+

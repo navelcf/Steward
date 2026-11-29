@@ -25,6 +25,8 @@ from steward.core.config import settings
 from steward.core.logging import get_logger
 from steward.infra.mail import send_verification_code
 
+from steward.infra.turnstile import verify_turnstile
+
 
 # 业务异常；router 捕获后转成 HTTP 状态码，service 自己不碰 HTTPException。
 class AuthError(Exception):
@@ -58,16 +60,22 @@ class AuthService:
         self.session = session
         self.codes = EmailCodeRepository(session)
 
+
     # 在 register 之前插入发码方法：
     # 发注册验证码。顺序是「先查后写再发信」，每一步失败都往前退干净。
-    async def send_register_code(self, email: str, ip: str | None = None) -> CodeIssued:
-        # 已注册的邮箱不发信：省一封额度，也少一个被当成骚扰邮件的理由
+    async def send_register_code(
+        self,
+        email: str,
+        ip: str | None = None,
+        turnstile_token: str = "",
+    ) -> CodeIssued:
+        # ① 已注册：本地一次查询，最便宜，先挡掉一批
         if await self.repo.get_by_email(email) is not None:
             raise AuthError("该邮箱已注册，请直接登录")
 
         now = datetime.now(UTC)
 
-        # 冷却：60 秒内只允许一封
+        # ② 60 秒冷却
         last = await self.codes.latest(email)
         if last is not None:
             elapsed = (now - last.created_at).total_seconds()
@@ -75,12 +83,18 @@ class AuthService:
                 wait = int(settings.mail.resend_seconds - elapsed) + 1
                 raise RateLimitError(f"发送太频繁，请 {wait} 秒后再试")
 
-        # 小时配额：先邮箱，再 IP
+        # ③ 小时配额
         hour_ago = now - timedelta(hours=1)
         if await self.codes.count_since(hour_ago, email=email) >= EMAIL_HOURLY_LIMIT:
             raise RateLimitError("该邮箱一小时内获取次数过多，请稍后再试")
         if ip is not None and await self.codes.count_since(hour_ago, ip=ip) >= IP_HOURLY_LIMIT:
             raise RateLimitError("请求过于频繁，请稍后再试")
+
+        # ④ 人机验证：放在「真要发信」之前的最后一道
+        # token 是一次性的，越早校验越容易白烧——用户因为"已注册/太频繁"被拒时
+        # 不该浪费一次人机验证。真正要保护的是发信这个动作。
+        if not await verify_turnstile(turnstile_token, ip):
+            raise AuthError("人机验证未通过，请刷新页面重试")
 
         code = generate_code()
         row = await self.codes.add(
@@ -89,15 +103,12 @@ class AuthService:
             expires_at=now + timedelta(minutes=settings.mail.code_ttl_minutes),
             request_ip=ip,
         )
-        # 必须先 commit 再发信：
-        # 1) 发信要 1-3 秒，不能在这段时间里占着一个未提交的事务
-        # 2) 发完信如果进程崩了，码已经落库，用户还能用
+        # 必须先 commit 再发信（理由见 P3-第2份教程）
         await self.session.commit()
 
         try:
             await send_verification_code(email, code)
         except Exception as exc:
-            # 发信失败：把这条码删掉，否则用户被 60 秒冷却卡住，还没码可用
             await self.codes.remove(row.id)
             await self.session.commit()
             logger.warning("验证码邮件发送失败", to=email, error=str(exc))
@@ -107,6 +118,7 @@ class AuthService:
             expires_in=settings.mail.code_ttl_minutes * 60,
             resend_after=settings.mail.resend_seconds,
         )
+
 
     # 注册：查重 -> 校验验证码 -> 哈希密码 -> 落库。
     async def register(self, body: RegisterIn) -> User:
