@@ -24,3 +24,9 @@ class ChatThread(Base, CreatedAtMixin, UpdatedAtMixin):
     title: Mapped[str] = mapped_column(String(200), default="新会话", nullable=False)
     active_workflow: Mapped[str | None] = mapped_column(String(50), nullable=True)
     # nullable完全是不必要写的！重复标注！
+
+    preset_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # assistant = 能力块 + 预设；roleplay = 只用预设（关记忆、缩工具）
+    prompt_mode: Mapped[str] = mapped_column(
+        String(20), default="assistant", server_default="assistant", nullable=False
+    )

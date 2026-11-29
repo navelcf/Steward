@@ -64,3 +64,18 @@ class ThreadService:
             # 非常漂亮的封装
         except Exception:
             logger.exception("checkpoint 清理失败，留下孤儿", thread_id=thread_id, user_id=user_id)
+
+    async def set_prompt(
+        self,
+        thread_id: str,
+        user_id: int,
+        preset_id: int | None,
+        mode: str,
+    ) -> ChatThread:
+        thread = await self.repo.get_owned(thread_id, user_id)
+        if thread is None:
+            raise ThreadNotFoundError()
+        # commit 时会 flush，不用单独调用
+        await self.repo.set_prompt(thread, preset_id, mode)
+        await self.session.commit()
+        return thread

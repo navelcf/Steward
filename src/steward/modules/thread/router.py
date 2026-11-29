@@ -11,7 +11,7 @@ from steward.common.deps import get_current_user
 from steward.infra.database import get_session
 from steward.modules.auth.models import User
 from steward.modules.thread.models import ChatThread
-from steward.modules.thread.schemas import ThreadCreateIn, ThreadOut, ThreadUpdateIn
+from steward.modules.thread.schemas import ThreadCreateIn, ThreadOut, ThreadUpdateIn, ThreadPromptIn
 from steward.modules.thread.service import ThreadNotFoundError, ThreadService
 
 
@@ -71,3 +71,18 @@ async def delete_thread(
         await ThreadService(session).delete_thread(thread_id, current_user.id, checkpointer)
     except ThreadNotFoundError as exc:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "会话不存在") from exc
+
+
+@router.put("/{thread_id}/prompt", response_model=ThreadOut)
+async def set_thread_prompt(
+    thread_id: str,
+    body: ThreadPromptIn,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> ChatThread:
+    try:
+        return await ThreadService(session).set_prompt(
+            thread_id, current_user.id, body.preset_id, body.mode
+        )
+    except ThreadNotFoundError as exc:
+        raise HTTPException(404, "会话不存在") from exc

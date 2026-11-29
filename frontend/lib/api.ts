@@ -3,6 +3,7 @@ import type {
     ChatMessage,
     DocumentRow,
     PresetImportResult,
+    PromptMode,
     PromptPreset,
     SearchResult,
     Source,
@@ -83,7 +84,14 @@ export async function request<T>(path: string, init: RequestInit = {}): Promise<
     const token = getToken();
     if (token) headers.set("Authorization", `Bearer ${token}`);
 
-    const response = await fetch(`${API_BASE}${path}`, { ...init, headers });
+    let response: Response;
+    try {
+        response = await fetch(`${API_BASE}${path}`, { ...init, headers });
+    } catch {
+        // fetch 抛错说明请求根本没拿到响应：后端重启、断网、证书问题都会这样。
+        // 浏览器原文是 "Failed to fetch"，对用户没有任何信息量，这里翻译一下。
+        throw new Error("网络中断：后端可能正在重启，请稍后重试");
+    }
 
     if (response.status === 401) {
         handleUnauthorized();
@@ -160,11 +168,15 @@ export function deletePreset(presetId: number): Promise<void> {
     return request<void>(`/api/v1/presets/${presetId}`, { method: "DELETE" });
 }
 
-// presetId 传 null 表示解绑，回到默认系统提示词。
-export function setThreadPreset(threadId: string, presetId: number | null): Promise<Thread> {
-    return request<Thread>(`/api/v1/threads/${threadId}/preset`, {
+// 一次设置「用哪个预设 + 哪种模式」；presetId 传 null 表示解绑。
+export function setThreadPrompt(
+    threadId: string,
+    presetId: number | null,
+    mode: PromptMode
+): Promise<Thread> {
+    return request<Thread>(`/api/v1/threads/${threadId}/prompt`, {
         method: "PUT",
-        body: JSON.stringify({ preset_id: presetId }),
+        body: JSON.stringify({ preset_id: presetId, mode }),
     });
 }
 

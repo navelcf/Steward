@@ -2,8 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, FileJson, Loader2, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
-import { deletePreset, importPreset, listPresets, setThreadPreset } from "@/lib/api";
-import type { PresetImportResult, PromptPreset, Thread } from "@/lib/types";
+import { deletePreset, importPreset, listPresets, setThreadPrompt } from "@/lib/api";
+import type { PresetImportResult, PromptMode, PromptPreset, Thread } from "@/lib/types";
 import { formatRelative } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
@@ -13,11 +13,19 @@ type Props = {
     // 当前会话；为空时只能管理预设，不能绑定
     threadId: string | null;
     activePresetId: number | null;
+    activeMode: PromptMode;
     // 绑定/解绑成功后把新的 thread 交给父组件，避免再拉一次列表
     onBound: (thread: Thread) => void;
 };
 
-export default function PresetDialog({ open, onClose, threadId, activePresetId, onBound }: Props) {
+export default function PresetDialog({
+    open,
+    onClose,
+    threadId,
+    activePresetId,
+    activeMode,
+    onBound,
+}: Props) {
     const [presets, setPresets] = useState<PromptPreset[]>([]);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
@@ -27,6 +35,10 @@ export default function PresetDialog({ open, onClose, threadId, activePresetId, 
     const [feedback, setFeedback] = useState<PresetImportResult | null>(null);
     const [binding, setBinding] = useState<number | null>(null);
     const [deleting, setDeleting] = useState<number | null>(null);
+    // 乐观模式：点下去立刻变色，请求失败再退回原值。
+    // 不做这个的话，要等一个来回才响应，用户会以为没点上而再点一次。
+    const [pendingMode, setPendingMode] = useState<PromptMode | null>(null);
+    const mode = pendingMode ?? activeMode;
     const fileRef = useRef<HTMLInputElement>(null);
 
     // 事件处理里调用：失败只影响列表，不打断当前操作
@@ -107,7 +119,7 @@ export default function PresetDialog({ open, onClose, threadId, activePresetId, 
             await refresh();
             // 已经在某个会话里就顺手绑上，省一次点击
             if (threadId) {
-                const thread = await setThreadPreset(threadId, result.id);
+                const thread = await setThreadPrompt(threadId, result.id, mode);
                 onBound(thread);
             }
         } catch (err) {
@@ -122,11 +134,29 @@ export default function PresetDialog({ open, onClose, threadId, activePresetId, 
         setError("");
         setBinding(presetId ?? -1);
         try {
-            const thread = await setThreadPreset(threadId, presetId);
+            const thread = await setThreadPrompt(threadId, presetId, mode);
             onBound(thread);
         } catch (err) {
             setError(err instanceof Error ? err.message : "绑定失败");
         } finally {
+            setBinding(null);
+        }
+    }
+
+    // 切模式不改预设：只把同一个 preset_id 和新的 mode 一起提交
+    async function handleMode(next: PromptMode) {
+        if (!threadId || next === mode || binding !== null) return;
+        setError("");
+        setPendingMode(next);
+        setBinding(-1);
+        try {
+            const thread = await setThreadPrompt(threadId, activePresetId, next);
+            onBound(thread);
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "切换模式失败");
+        } finally {
+            // 无论成败都清掉乐观值：成功时父组件的 activeMode 已经更新，失败时退回原值
+            setPendingMode(null);
             setBinding(null);
         }
     }
@@ -138,7 +168,7 @@ export default function PresetDialog({ open, onClose, threadId, activePresetId, 
             await deletePreset(presetId);
             // 删的正好是当前会话用的：顺手解绑，避免 header 还显示一个不存在的名字
             if (activePresetId === presetId && threadId) {
-                const thread = await setThreadPreset(threadId, null);
+                const thread = await setThreadPrompt(threadId, null, mode);
                 onBound(thread);
             }
             await refresh();
@@ -170,7 +200,9 @@ export default function PresetDialog({ open, onClose, threadId, activePresetId, 
                     <SlidersHorizontal className="size-4 shrink-0 text-muted-foreground" />
                     <h2 className="shrink-0 whitespace-nowrap text-sm font-medium tracking-tight">提示词预设</h2>
                     <span className="hidden text-[10px] text-muted-foreground sm:inline">
-                        只影响当前会话的语气与人设，不会改动检索和引用规则
+                        {mode === "roleplay"
+                            ? "替换系统提示词，并关闭检索、记忆与写文件"
+                            : "叠加在 Steward 规则之上，只影响语气与人设"}
                     </span>
                     <button
                         type="button"
@@ -201,6 +233,48 @@ export default function PresetDialog({ open, onClose, threadId, activePresetId, 
                             >
                                 取消绑定，回到默认
                             </button>
+                        )}
+                    </div>
+
+                    {/* 模式切换：决定 system 是「叠加」还是「替换」 */}
+                    <div className="mb-4">
+                        <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1">
+                            <button
+                                type="button"
+                                onClick={() => handleMode("assistant")}
+                                disabled={!threadId || binding !== null}
+                                className={cn(
+                                    "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50",
+                                    mode === "assistant"
+                                        ? "bg-card text-foreground shadow-sm"
+                                        : "text-muted-foreground"
+                                )}
+                            >
+                                助手模式
+                            </button>
+                            <button
+                                type="button"
+                                onClick={() => handleMode("roleplay")}
+                                disabled={!threadId || binding !== null}
+                                className={cn(
+                                    "rounded-lg px-3 py-1.5 text-xs font-medium transition-colors disabled:opacity-50",
+                                    mode === "roleplay"
+                                        ? "bg-card text-foreground shadow-sm"
+                                        : "text-muted-foreground"
+                                )}
+                            >
+                                角色模式
+                            </button>
+                        </div>
+                        <p className="mt-1.5 px-1 text-[10px] leading-relaxed text-muted-foreground">
+                            {mode === "roleplay"
+                                ? "只用预设：不检索文档、不召回记忆、不能保存笔记，工具只剩查时间。"
+                                : "能力块 + 预设：检索、引用、审批全部保留，预设只影响语气与人设。"}
+                        </p>
+                        {mode === "roleplay" && activePresetId === null && threadId && (
+                            <p className="mt-1 px-1 text-[10px] leading-relaxed text-waiting-foreground">
+                                角色模式还没选预设，这一轮仍会走默认提示词。
+                            </p>
                         )}
                     </div>
 
@@ -322,7 +396,7 @@ export default function PresetDialog({ open, onClose, threadId, activePresetId, 
                                 {importing ? "解析中…" : "导入"}
                             </button>
                             <span className="text-[10px] text-muted-foreground">
-                                只取 system 提示词；角色卡、世界书、深度注入会跳过
+                                收 system 与 user 条目；角色卡、世界书会跳过
                             </span>
                         </div>
 

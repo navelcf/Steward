@@ -58,3 +58,10 @@ class ThreadRepository:
     async def remove(self, thread: ChatThread) -> None:
         await self.session.delete(thread)
         await self.session.flush()
+
+    async def set_prompt(self, thread: ChatThread, preset_id: int | None, mode: str) -> ChatThread:
+        thread.preset_id = preset_id
+        thread.prompt_mode = mode
+        await self.session.flush()
+        await self.session.refresh(thread)   # ← 关键
+        return thread

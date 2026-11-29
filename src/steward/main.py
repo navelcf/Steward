@@ -50,6 +50,9 @@ from steward.modules.eval.models import EvalCaseResult, EvalRun
 
 from fastapi.middleware.cors import CORSMiddleware
 
+from steward.modules.preset.models import PromptPreset
+from steward.modules.preset.router import router as preset_router
+
 # 初始化日志系统
 configure_logging(settings.logging.level)
 logger = get_logger(__name__)
@@ -83,6 +86,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:  # 异步生成器对�
             EvalCaseResult.__tablename__,
             EvalRun.__tablename__,
             EmailVerification.__tablename__,
+            PromptPreset.__tablename__,
         ],
     )
     async with app.state.db_engine.begin() as conn:
@@ -165,6 +169,9 @@ app.include_router(knowledge_router)
 
 app.include_router(memory_router)
 # 挂上长期记忆路由
+
+app.include_router(preset_router)
+# 挂上预设路由
 
 
 # 测试接口

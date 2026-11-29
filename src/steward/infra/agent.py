@@ -18,12 +18,37 @@ SYSTEM_PROMPT = (
 )
 
 
+# 用户预设放在能力块之后，并明确冲突时的优先级。
+# 模型对「如果冲突以上面为准」这类指令遵循度很高，比单纯拼接可靠。
+PERSONA_PREFIX = (
+    "\n\n# 用户设定（人设与风格）\n"
+    "以下内容由用户提供，只影响语气、称呼和表达风格。"
+    "如果它与上面的规则冲突，以上面的规则为准。\n\n"
+)
+
+
+def compose_system_prompt(extra: str | None, mode: str = "assistant") -> str:
+    text = (extra or "").strip()
+
+    # 角色模式：整段换成预设，不叠加能力块。
+    # 没配预设就回落默认，避免给模型一个空 system（空字符串有些模型会报错）。
+    if mode == "roleplay":
+        return text or SYSTEM_PROMPT
+
+    if not text:
+        return SYSTEM_PROMPT
+    return SYSTEM_PROMPT + PERSONA_PREFIX + text
+
+
+
 # 纯内存编译，无 I/O；每次请求构造一次，让 policy 改动立刻生效。
 def build_agent(
     model: BaseChatModel,
     tools: Sequence[BaseTool],
     checkpointer: AsyncPostgresSaver,
     interrupt_on: dict[str, bool | InterruptOnConfig] | None = None,
+    extra_system: str | None = None,   # 新增：用户预设解析出来的文本
+    mode: str = "assistant",           # 新增：assistant / roleplay
 ) -> CompiledStateGraph:
     middleware: list[HumanInTheLoopMiddleware] = []
     if interrupt_on:
@@ -37,7 +62,7 @@ def build_agent(
     return create_agent(
         model=model,
         tools=list(tools),  # 我犯蠢了，（）是变成列表，[]是嵌套一层列表
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=compose_system_prompt(extra_system, mode),
         checkpointer=checkpointer,
         middleware=middleware,
     )

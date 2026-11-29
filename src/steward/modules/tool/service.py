@@ -75,6 +75,7 @@ async def load_toolset(
     *,
     factory: async_sessionmaker[AsyncSession],
     milvus: MilvusClient,
+    only: set[str] | None = None,   # 新增：只装配这些工具；None = 全装
 ) -> tuple[list[BaseTool], dict[str, bool | InterruptOnConfig]]:
     # 一个可用文档都没有就不装配检索工具：否则模型白调一轮，还多花一次 LLM。
     has_docs = await KnowledgeRepository(session).count_ready(user_id) > 0
@@ -89,6 +90,8 @@ async def load_toolset(
     # }
 
     for row in rows:
+        if only is not None and row.name not in only:
+            continue
         if not row.is_enabled or row.policy == "deny":
             continue
         if row.name == "get_current_time":

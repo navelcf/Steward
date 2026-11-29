@@ -6,11 +6,15 @@ export type User = {
     display_name: string | null;
 };
 
+// 预设的生效方式：assistant = 叠加在能力块之上；roleplay = 只用预设。
+export type PromptMode = "assistant" | "roleplay";
+
 export type Thread = {
     id: string;
     title: string;
     active_workflow: string | null;
     preset_id: number | null;
+    prompt_mode: PromptMode;
     created_at: string;
     updated_at: string;
 };

@@ -653,7 +653,15 @@ export default function WorkspacePage() {
                         <SlidersHorizontal className="size-3.5" />
                         <span className="hidden sm:inline">预设</span>
                         {activeThread?.preset_id != null && (
-                            <span className="size-1.5 rounded-full bg-primary" aria-hidden />
+                            // 绿点 = 这个会话已启用自定义预设；具体模式挂在 title 上
+                            <span
+                                className="size-1.5 rounded-full bg-success"
+                                title={
+                                    activeThread.prompt_mode === "roleplay"
+                                        ? "角色模式：只用预设，已关闭检索与记忆"
+                                        : "助手模式：预设叠加在默认规则之上"
+                                }
+                            />
                         )}
                     </button>
 
@@ -821,6 +829,7 @@ export default function WorkspacePage() {
                 onClose={() => setPresetOpen(false)}
                 threadId={activeId}
                 activePresetId={activeThread?.preset_id ?? null}
+                activeMode={activeThread?.prompt_mode ?? "assistant"}
                 onBound={handlePresetBound}
             />
         </div>
