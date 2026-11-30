@@ -35,6 +35,11 @@ class User(Base, CreatedAtMixin, UpdatedAtMixin):
     # `nullable=True` → 告诉数据库「这列可以为空」
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="true")
 
+    # 跨会话记忆总开关；默认关闭，用户主动开才召回与抽取
+    memory_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+
 
 # 注册验证码；只存哈希，不存明文。
 # 继承 CreatedAtMixin 是为了「限流按时间窗口统计」和「取最新一条」，

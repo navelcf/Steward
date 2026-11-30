@@ -34,6 +34,7 @@ class UserOut(BaseModel):
     id: int
     email: str
     display_name: str | None
+    memory_enabled: bool          # 新增
 
     model_config = {"from_attributes": True}
 
@@ -51,6 +52,11 @@ class SendCodeOut(BaseModel):
     detail: str = "验证码已发送"
     expires_in: int
     resend_after: int
+
+
+# 目前只有记忆开关；以后加别的偏好就往这里加字段
+class UserSettingsIn(BaseModel):
+    memory_enabled: bool
 
 
 

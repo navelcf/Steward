@@ -116,12 +116,18 @@ export default function LoginPage() {
     }
 
     function switchMode(next: Mode) {
+        // 点当前已选中的 tab：直接返回，什么都不做。
+        // 否则 mode 没变 → widget 不会卸载（绿框还在），但下面会清掉 token，
+        // 表现就是"框是绿的，点发送却提示请先完成人机验证"；顺带会把密码也清掉。
+        if (next === mode) return;
+
         setMode(next);
         setError("");
         setPassword("");
         setConfirm("");
         setCode("");
         setTurnstileToken(null);
+        // 真实切换时 widget 会卸载重建（见 Turnstile 的 cleanup），所以这里不用 reset
         // 不清 cooldown：倒计时是「多久后能给同一个邮箱再发」，
         // 和当前在哪个 tab 无关，清了反而会诱导用户去撞 429。
     }

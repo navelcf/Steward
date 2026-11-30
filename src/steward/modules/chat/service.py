@@ -154,6 +154,7 @@ async def event_stream(
     user_id: int,
     resume: Command | None = None,
     note_id: str | None = None,
+    memory_enabled: bool = False,   # 新增；默认关，漏传也不会偷偷花钱
 ) -> AsyncGenerator[ServerSentEvent, None]:
     factory = request.app.state.db_session_factory
     # 本轮 run_id 与 step 起点；轨迹的每一行都挂在它下面。
@@ -170,7 +171,7 @@ async def event_stream(
     # 新会话首轮才召回记忆：assistant 数为 0 说明还没答过话。
     memories: list[str] = []
     # # 角色模式不召回记忆：否则 AI 会突然知道用户的真实项目和信息，直接破戏
-    if resume is None and not roleplay:
+    if resume is None and not roleplay and memory_enabled:
         try:
             async with factory() as session:
                 answered = await MessageRepository(session).count_by_role(thread_id, user_id, "assistant")
@@ -432,7 +433,7 @@ async def event_stream(
 
     # 后台抽取记忆：调 LLM 要 1-2 秒，不能挡着 done 返回。
     # 必须保住引用，否则任务可能在跑完前被 GC（官方文档的标准写法）。
-    if resume is None and buffer:
+    if resume is None and buffer and memory_enabled:
         task = asyncio.create_task(
             write_memory_in_background(
                 factory,

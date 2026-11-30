@@ -34,6 +34,7 @@ import {
     renameThread,
     streamChat,
     tempId,
+    updateSettings,
     uploadFile,
 } from "@/lib/api";
 import { toolLabel } from "@/lib/tools";
@@ -538,6 +539,15 @@ export default function WorkspacePage() {
         }
     }, []);
 
+    // 记忆开关：后端返回最新的 user，直接替换本地状态
+    const handleToggleMemory = useCallback(async (enabled: boolean) => {
+        try {
+            setUser(await updateSettings({ memory_enabled: enabled }));
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "设置保存失败");
+        }
+    }, []);
+
     // 预设绑定成功后，用返回的 thread 原地替换，不重新拉列表。
     const handlePresetBound = useCallback((thread: Thread) => {
         setThreads((prev) => prev.map((item) => (item.id === thread.id ? thread : item)));
@@ -609,6 +619,7 @@ export default function WorkspacePage() {
                 onDelete={handleDeleteThread}
                 onRename={handleRenameThread}
                 onLogout={handleLogout}
+                onToggleMemory={handleToggleMemory}
             />
 
             <main className="flex min-w-0 flex-1 flex-col">

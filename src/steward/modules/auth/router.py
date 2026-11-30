@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from steward.common.deps import get_current_user
 from steward.infra.database import get_session
 from steward.modules.auth.models import User
-from steward.modules.auth.schemas import LoginIn, RegisterIn, SendCodeIn, SendCodeOut, TokenOut, UserOut
+from steward.modules.auth.schemas import LoginIn, RegisterIn, SendCodeIn, SendCodeOut, TokenOut, UserOut, UserSettingsIn
 from steward.modules.auth.service import AuthError, AuthService, RateLimitError
 from steward.common.net import client_ip
 
@@ -68,3 +68,12 @@ async def login(body: LoginIn, session: AsyncSession = Depends(get_session)) -> 
 @router.get("/me", response_model=UserOut)
 async def me(user: User = Depends(get_current_user)) -> User:
     return user
+
+
+@router.patch("/me/settings", response_model=UserOut)
+async def update_settings(
+    body: UserSettingsIn,
+    current_user: User = Depends(get_current_user),
+    session: AsyncSession = Depends(get_session),
+) -> User:
+    return await AuthService(session).update_settings(current_user, body)

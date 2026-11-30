@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
     BookOpen,
+    Brain,
     Check,
     Loader2,
     LogOut,
@@ -34,6 +35,7 @@ type Props = {
     onDelete: (id: string) => Promise<void>;
     onRename: (id: string, title: string) => Promise<void>;
     onLogout: () => void;
+    onToggleMemory: (enabled: boolean) => void;
 };
 
 export default function Sidebar({
@@ -49,6 +51,7 @@ export default function Sidebar({
     onDelete,
     onRename,
     onLogout,
+    onToggleMemory,
 }: Props) {
     const pathname = usePathname();
     const [query, setQuery] = useState("");
@@ -56,6 +59,8 @@ export default function Sidebar({
     const [editingId, setEditingId] = useState<string | null>(null);
     const [draft, setDraft] = useState("");
     const [confirmId, setConfirmId] = useState<string | null>(null);
+    // 老后端可能没有这个字段，按关闭处理
+    const memoryOn = user?.memory_enabled ?? false;
 
     const filtered = useMemo(() => {
         const keyword = query.trim().toLowerCase();
@@ -304,6 +309,34 @@ export default function Sidebar({
                         知识库
                         <span className="ml-auto text-[10px] text-muted-foreground/60">RAG</span>
                     </Link>
+
+                    <button
+                        type="button"
+                        onClick={() => onToggleMemory(!memoryOn)}
+                        className="mt-2 flex w-full items-center gap-2 rounded-lg border bg-card px-2 py-1.5 text-left transition-colors hover:bg-accent/60"
+                        title="跨会话记忆：开启后新会话首轮会召回要点，并在每轮结束后抽取新记忆"
+                    >
+                        <Brain className="size-3.5 shrink-0 text-muted-foreground" />
+                        <span className="min-w-0 flex-1">
+                            <span className="block text-[11px] font-medium">跨会话记忆</span>
+                            <span className="block truncate text-[10px] text-muted-foreground">
+                                {memoryOn ? "已开启 · 首轮召回，每轮抽取" : "已关闭 · 不召回也不抽取"}
+                            </span>
+                        </span>
+                        <span
+                            className={cn(
+                                "flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors",
+                                memoryOn ? "bg-primary" : "bg-muted-foreground/25"
+                            )}
+                        >
+                            <span
+                                className={cn(
+                                    "size-3 rounded-full bg-background shadow-sm transition-transform",
+                                    memoryOn && "translate-x-3"
+                                )}
+                            />
+                        </span>
+                    </button>
 
                     <div className="mt-2 flex items-center gap-2 rounded-lg border bg-card px-2 py-1.5">
                         <div className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">

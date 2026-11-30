@@ -150,6 +150,14 @@ export function getMe(): Promise<User> {
     return request<User>("/api/v1/auth/me");
 }
 
+// 只改传了的字段；目前只有记忆开关
+export function updateSettings(payload: { memory_enabled: boolean }): Promise<User> {
+    return request<User>("/api/v1/auth/me/settings", {
+        method: "PATCH",
+        body: JSON.stringify(payload),
+    });
+}
+
 // ============ 提示词预设 ============
 
 export function listPresets(): Promise<PromptPreset[]> {

@@ -26,5 +26,10 @@ async def chat_stream(
     current_user: User = Depends(get_current_user),
 ) -> AsyncGenerator[ServerSentEvent, None]:
     del thread
-    async for event in event_stream(request, body.thread_id, body.message, body.file_id, current_user.id):
+    async for event in event_stream(request,
+                                    body.thread_id, 
+                                    body.message,
+                                    body.file_id, 
+                                    current_user.id,
+                                    memory_enabled=current_user.memory_enabled,):
         yield event

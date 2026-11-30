@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from steward.modules.auth.models import User
 from steward.modules.auth.repository import UserRepository, EmailCodeRepository  # 看邮箱是否注册
-from steward.modules.auth.schemas import RegisterIn  # 注册接口契约
+from steward.modules.auth.schemas import RegisterIn, UserSettingsIn  # 注册接口契约
 from steward.modules.auth.security import (
     create_access_token,
     hash_password,
@@ -189,3 +189,14 @@ class AuthService:
         # 这一步不 commit，和后面的 INSERT users 共用一个事务。
         if not await self.codes.consume(row.id, now):
             raise AuthError("验证码已使用，请重新获取")
+
+
+    # 改用户偏好；只允许改白名单里的字段
+    async def update_settings(self, user: User, body: UserSettingsIn) -> User:
+        user.memory_enabled = body.memory_enabled
+        await self.session.commit()
+        # users 表带 updated_at + onupdate=func.now()：
+        # UPDATE 后这一列会过期，不 refresh 的话序列化时读它会触发 MissingGreenlet，
+        # 接口直接 500。预设那次踩过同一个坑。
+        await self.session.refresh(user)
+        return user

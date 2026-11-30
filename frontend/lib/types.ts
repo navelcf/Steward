@@ -4,6 +4,8 @@ export type User = {
     id: number;
     email: string;
     display_name: string | null;
+    // 跨会话记忆总开关；老后端可能没有这个字段，读取时用 ?? false 兜底
+    memory_enabled: boolean;
 };
 
 // 预设的生效方式：assistant = 叠加在能力块之上；roleplay = 只用预设。
