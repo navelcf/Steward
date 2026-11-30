@@ -18,6 +18,13 @@ class PresetNotFoundError(Exception):
     pass
 
 
+
+# raw_json 是 dict，解析器吃字符串；ensure_ascii=False 保证中文不被转义
+def _dump(raw: dict) -> str:
+    return json.dumps(raw, ensure_ascii=False)
+
+
+
 # 一次查询带回两件事：用哪种模式、拼哪段预设。
 # 用 dataclass 而不是元组：调用方读 .mode / .text 比解包下标清楚。
 @dataclass(frozen=True)
@@ -39,6 +46,7 @@ class PresetService:
             name=name.strip(),
             content=parsed.text,
             raw_json=json.loads(raw.lstrip("\ufeff")),
+            overrides={},             # 新增
         )
         await self.session.commit()
         return row, parsed
@@ -73,3 +81,39 @@ class PresetService:
         preset = await self.repo.get_owned(preset_id, user_id)
         # 指向别人的 id 或已被删除：都当作「没设预设」，不泄露、不报错
         return PromptBinding(text=preset.content if preset else None, mode=mode)
+
+    
+    # 取详情：按当前 overrides 重算，返回全部候选
+    async def get_detail(
+        self, preset_id: int, user_id: int
+    ) -> tuple[PromptPreset, ParsedPreset]:
+        row = await self.repo.get_owned(preset_id, user_id)
+        if row is None:
+            raise PresetNotFoundError()
+        parsed = parse_preset(_dump(row.raw_json), dict(row.overrides or {}))
+        return row, parsed
+
+    # 整体替换覆盖表：幂等，前端每次传完整 map
+    async def set_toggles(
+        self, preset_id: int, user_id: int, overrides: dict[str, bool]
+    ) -> tuple[PromptPreset, ParsedPreset]:
+        row = await self.repo.get_owned(preset_id, user_id)
+        if row is None:
+            raise PresetNotFoundError()
+
+        # 用全量候选当白名单：只接受真实存在的 identifier，
+        # 防止前端传脏 id 落库，以后解析规则一变就出现"幽灵条目"
+        full = parse_preset(_dump(row.raw_json))
+        valid = {block.identifier for block in full.blocks}
+        clean = {key: bool(value) for key, value in overrides.items() if key in valid}
+
+        # 重算；全关或超长都会抛 PresetError，由 router 转 400
+        parsed = parse_preset(_dump(row.raw_json), clean)
+
+        row.overrides = clean
+        row.content = parsed.text
+        await self.session.commit()
+        # prompt_presets 带 updated_at + onupdate=func.now()，
+        # UPDATE 后该列过期，不 refresh 序列化时会炸 MissingGreenlet
+        await self.session.refresh(row)
+        return row, parsed

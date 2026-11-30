@@ -2,6 +2,7 @@ import type {
     ApprovalRecord,
     ChatMessage,
     DocumentRow,
+    PresetDetail,
     PresetImportResult,
     PromptMode,
     PromptPreset,
@@ -169,6 +170,22 @@ export function importPreset(name: string, raw: string): Promise<PresetImportRes
     return request<PresetImportResult>("/api/v1/presets", {
         method: "POST",
         body: JSON.stringify({ name, raw }),
+    });
+}
+
+// 详情：候选条目 + 每条字数 + 当前启用状态
+export function getPreset(presetId: number): Promise<PresetDetail> {
+    return request<PresetDetail>(`/api/v1/presets/${presetId}`);
+}
+
+// 整体替换覆盖表 {identifier: 是否启用}，返回重算后的详情
+export function setPresetToggles(
+    presetId: number,
+    overrides: Record<string, boolean>
+): Promise<PresetDetail> {
+    return request<PresetDetail>(`/api/v1/presets/${presetId}/toggles`, {
+        method: "PUT",
+        body: JSON.stringify({ overrides }),
     });
 }
 

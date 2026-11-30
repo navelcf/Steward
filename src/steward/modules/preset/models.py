@@ -19,3 +19,7 @@ class PromptPreset(Base, CreatedAtMixin, UpdatedAtMixin):
     content: Mapped[str] = mapped_column(Text, nullable=False)
     # 原始 JSON 留着：以后解析规则改了，可以不用让用户重新上传
     raw_json: Mapped[dict] = mapped_column(JSONB, nullable=False)
+    # 用户对单条的覆盖：{identifier: bool}；没写的跟随预设
+    overrides: Mapped[dict] = mapped_column(
+        JSONB, default=dict, server_default="{}", nullable=False
+    )

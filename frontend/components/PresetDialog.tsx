@@ -1,9 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Check, FileJson, Loader2, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
-import { deletePreset, importPreset, listPresets, setThreadPrompt } from "@/lib/api";
-import type { PresetImportResult, PromptMode, PromptPreset, Thread } from "@/lib/types";
+import { Check, ChevronDown, FileJson, Loader2, SlidersHorizontal, Trash2, Upload, X } from "lucide-react";
+import { deletePreset, getPreset, importPreset, listPresets, setPresetToggles, setThreadPrompt } from "@/lib/api";
+import type { PresetBlock, PresetDetail, PresetImportResult, PromptMode, PromptPreset, Thread } from "@/lib/types";
 import { formatRelative } from "@/lib/format";
 import { cn } from "@/lib/cn";
 
@@ -38,6 +38,11 @@ export default function PresetDialog({
     // 乐观模式：点下去立刻变色，请求失败再退回原值。
     // 不做这个的话，要等一个来回才响应，用户会以为没点上而再点一次。
     const [pendingMode, setPendingMode] = useState<PromptMode | null>(null);
+    // 展开的预设与它的候选条目；同一时间只展开一个
+    const [detailId, setDetailId] = useState<number | null>(null);
+    const [detail, setDetail] = useState<PresetDetail | null>(null);
+    const [detailLoading, setDetailLoading] = useState(false);
+    const [toggling, setToggling] = useState<string | null>(null);
     const mode = pendingMode ?? activeMode;
     const fileRef = useRef<HTMLInputElement>(null);
 
@@ -116,6 +121,8 @@ export default function PresetDialog({
             setFeedback(result);
             setName("");
             setRaw("");
+            setDetailId(null);
+            setDetail(null);
             await refresh();
             // 已经在某个会话里就顺手绑上，省一次点击
             if (threadId) {
@@ -165,6 +172,10 @@ export default function PresetDialog({
         setError("");
         setDeleting(presetId);
         try {
+            if (detailId === presetId) {
+                setDetailId(null);
+                setDetail(null);
+            }
             await deletePreset(presetId);
             // 删的正好是当前会话用的：顺手解绑，避免 header 还显示一个不存在的名字
             if (activePresetId === presetId && threadId) {
@@ -176,6 +187,49 @@ export default function PresetDialog({
             setError(err instanceof Error ? err.message : "删除失败");
         } finally {
             setDeleting(null);
+        }
+    }
+
+    // 展开/收起条目清单；展开时现拉详情，避免列表接口背太重的数据
+    async function toggleExpand(preset: PromptPreset) {
+        if (detailId === preset.id) {
+            setDetailId(null);
+            setDetail(null);
+            return;
+        }
+        setDetailId(preset.id);
+        setDetail(null);
+        setDetailLoading(true);
+        setError("");
+        try {
+            setDetail(await getPreset(preset.id));
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "条目加载失败");
+            setDetailId(null);
+        } finally {
+            setDetailLoading(false);
+        }
+    }
+
+    // 开/关一条：把完整的覆盖表提交，后端重算 content 后回传
+    // 覆盖表只记"和预设默认值不同"的条目，所以这里直接翻转当前值
+    async function handleToggleBlock(block: PresetBlock) {
+        if (!detail || toggling !== null) return;
+        const nextOverrides = { ...detail.overrides, [block.identifier]: !block.enabled };
+
+        setToggling(block.identifier);
+        setError("");
+        try {
+            const updated = await setPresetToggles(detail.id, nextOverrides);
+            setDetail(updated);
+            // 列表里那行显示的字数也要跟着变
+            setPresets((prev) =>
+                prev.map((item) => (item.id === updated.id ? { ...item, content: updated.content } : item))
+            );
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "切换失败");
+        } finally {
+            setToggling(null);
         }
     }
 
@@ -295,53 +349,143 @@ export default function PresetDialog({
 
                         {presets.map((preset) => {
                             const active = preset.id === activePresetId;
+                            const expanded = detailId === preset.id;
                             return (
                                 <div
                                     key={preset.id}
                                     className={cn(
-                                        "flex items-center gap-3 rounded-xl border px-3 py-2.5 transition-colors",
+                                        "rounded-xl border transition-colors",
                                         active ? "border-primary/40 bg-primary/5" : "bg-card"
                                     )}
                                 >
-                                    <FileJson className="size-4 shrink-0 text-muted-foreground" />
+                                    <div className="flex items-center gap-3 px-3 py-2.5">
+                                        <FileJson className="size-4 shrink-0 text-muted-foreground" />
 
-                                    <div className="min-w-0 flex-1">
-                                        <div className="flex items-center gap-1.5">
-                                            <span className="truncate text-xs font-medium">{preset.name}</span>
-                                            {active && (
-                                                <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
-                                                    <Check className="size-2.5" />
-                                                    使用中
-                                                </span>
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleExpand(preset)}
+                                            aria-expanded={expanded}
+                                            aria-label={expanded ? "收起条目" : "展开条目"}
+                                            className="min-w-0 flex-1 cursor-pointer text-left"
+                                        >
+                                            <div className="flex items-center gap-1.5">
+                                                <span className="truncate text-xs font-medium">{preset.name}</span>
+                                                {active && (
+                                                    <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-[10px] text-primary">
+                                                        <Check className="size-2.5" />
+                                                        使用中
+                                                    </span>
+                                                )}
+                                            </div>
+                                            <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
+                                                {preset.content.length} 字 · 导入于 {formatRelative(preset.created_at)}
+                                            </p>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => toggleExpand(preset)}
+                                            aria-label={expanded ? "收起条目" : "展开条目"}
+                                            className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                                        >
+                                            {expanded && detailLoading ? (
+                                                <Loader2 className="size-3.5 animate-spin" />
+                                            ) : (
+                                                <ChevronDown
+                                                    className={cn(
+                                                        "size-3.5 transition-transform",
+                                                        expanded && "rotate-180"
+                                                    )}
+                                                />
                                             )}
-                                        </div>
-                                        <p className="mt-0.5 truncate text-[10px] text-muted-foreground">
-                                            {preset.content.length} 字 · 导入于 {formatRelative(preset.created_at)}
-                                        </p>
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => handleBind(preset.id)}
+                                            disabled={!threadId || active || binding !== null}
+                                            className="shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-accent disabled:opacity-50"
+                                        >
+                                            {binding === preset.id ? "应用中…" : active ? "已应用" : "应用到当前会话"}
+                                        </button>
+
+                                        <button
+                                            type="button"
+                                            onClick={() => handleDelete(preset.id)}
+                                            disabled={deleting !== null}
+                                            className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
+                                            aria-label={`删除 ${preset.name}`}
+                                        >
+                                            {deleting === preset.id ? (
+                                                <Loader2 className="size-3.5 animate-spin" />
+                                            ) : (
+                                                <Trash2 className="size-3.5" />
+                                            )}
+                                        </button>
                                     </div>
 
-                                    <button
-                                        type="button"
-                                        onClick={() => handleBind(preset.id)}
-                                        disabled={!threadId || active || binding !== null}
-                                        className="shrink-0 rounded-lg border px-2.5 py-1 text-[11px] font-medium transition-colors hover:bg-accent disabled:opacity-50"
-                                    >
-                                        {binding === preset.id ? "应用中…" : active ? "已应用" : "应用到当前会话"}
-                                    </button>
-
-                                    <button
-                                        type="button"
-                                        onClick={() => handleDelete(preset.id)}
-                                        disabled={deleting !== null}
-                                        className="shrink-0 rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-destructive/10 hover:text-destructive disabled:opacity-50"
-                                        aria-label={`删除 ${preset.name}`}
-                                    >
-                                        {deleting === preset.id ? (
-                                            <Loader2 className="size-3.5 animate-spin" />
-                                        ) : (
-                                            <Trash2 className="size-3.5" />
-                                        )}
-                                    </button>
+                                    {expanded && (
+                                        <div className="border-t px-3 py-2.5">
+                                            {detail ? (
+                                                <>
+                                                    <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px] text-muted-foreground">
+                                                        <span>
+                                                            已启用 {detail.blocks.filter((block) => block.enabled).length}/
+                                                            {detail.blocks.length} 条 · {detail.chars} 字
+                                                        </span>
+                                                        <span className="hidden sm:inline">关掉的条目不进系统提示词</span>
+                                                    </div>
+                                                    <div className="scroll-slim max-h-72 space-y-1 overflow-y-auto pr-0.5">
+                                                        {detail.blocks.map((block) => (
+                                                            <div
+                                                                key={block.identifier}
+                                                                className={cn(
+                                                                    "flex items-center gap-2 rounded-lg px-2 py-1.5 transition-opacity",
+                                                                    block.enabled ? "bg-muted/40" : "opacity-50"
+                                                                )}
+                                                            >
+                                                                <span className="flex min-w-0 flex-1 items-center gap-1.5">
+                                                                    <span className="truncate text-[11px]" title={block.name}>
+                                                                        {block.name}
+                                                                    </span>
+                                                                    {!block.default_enabled && (
+                                                                        <span className="shrink-0 rounded-full bg-muted px-1.5 py-0.5 text-[9px] text-muted-foreground">
+                                                                            默认关
+                                                                        </span>
+                                                                    )}
+                                                                </span>
+                                                                <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">
+                                                                    {block.chars} 字
+                                                                </span>
+                                                                <button
+                                                                    type="button"
+                                                                    onClick={() => handleToggleBlock(block)}
+                                                                    disabled={toggling !== null}
+                                                                    aria-label={block.enabled ? `关闭 ${block.name}` : `启用 ${block.name}`}
+                                                                    className={cn(
+                                                                        "flex h-4 w-7 shrink-0 items-center rounded-full p-0.5 transition-colors disabled:opacity-60",
+                                                                        block.enabled ? "bg-primary" : "bg-muted-foreground/25"
+                                                                    )}
+                                                                >
+                                                                    <span
+                                                                        className={cn(
+                                                                            "size-3 rounded-full bg-background shadow-sm transition-transform",
+                                                                            block.enabled && "translate-x-3"
+                                                                        )}
+                                                                    />
+                                                                </button>
+                                                            </div>
+                                                        ))}
+                                                    </div>
+                                                </>
+                                            ) : (
+                                                <div className="flex items-center gap-2 py-1 text-[11px] text-muted-foreground">
+                                                    <Loader2 className="size-3.5 animate-spin" />
+                                                    正在加载条目…
+                                                </div>
+                                            )}
+                                        </div>
+                                    )}
                                 </div>
                             );
                         })}

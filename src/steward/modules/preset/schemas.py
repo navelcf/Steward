@@ -23,3 +23,22 @@ class PresetOut(BaseModel):
 # 导入时多返回一个 skipped，前端可以提示"跳过了 6 项占位符"
 class PresetImportOut(PresetOut):
     skipped: list[str] = []
+
+
+class PresetBlockOut(BaseModel):
+    identifier: str
+    name: str
+    chars: int
+    enabled: bool
+    default_enabled: bool     # 前端用来标"预设默认关闭"
+
+
+class PresetDetailOut(PresetOut):
+    chars: int
+    blocks: list[PresetBlockOut]
+    overrides: dict[str, bool] = {}
+
+
+# 整体替换覆盖表：{identifier: 是否启用}
+class PresetToggleIn(BaseModel):
+    overrides: dict[str, bool] = Field(default_factory=dict)

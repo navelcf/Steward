@@ -36,8 +36,9 @@ class PresetRepository:
         name: str,
         content: str,
         raw_json: dict,
+        overrides: dict | None = None,
     ) -> PromptPreset:
-        row = PromptPreset(user_id=user_id, name=name, content=content, raw_json=raw_json)
+        row = PromptPreset(user_id=user_id, name=name, content=content, raw_json=raw_json, overrides=overrides or {})
         self.session.add(row)
         await self.session.flush()
         return row

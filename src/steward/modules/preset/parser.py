@@ -1,6 +1,8 @@
 # 预设解析器
 # 解析酒馆（SillyTavern）的 Chat Completion 预设 JSON。
-# 只取系统提示词，不处理世界书、角色卡、深度注入。from __future__ import annotations
+# 只取系统提示词，不处理世界书、角色卡、深度注入。
+
+from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
@@ -21,6 +23,10 @@ class PresetBlock:
     identifier: str
     name: str
     content: str
+    # 预设里的默认状态（prompt_order 的 enabled）
+    default_enabled: bool = True
+    # 套上用户 overrides 之后的实际状态
+    enabled: bool = True
 
 
 @dataclass(frozen=True)
@@ -32,7 +38,8 @@ class ParsedPreset:
 
 
 # 主入口：原始 JSON 字符串 -> 解析结果
-def parse_preset(raw: str) -> ParsedPreset:
+def parse_preset(raw: str, overrides: dict[str, bool] | None = None) -> ParsedPreset:
+    overrides = overrides or {}
     # Windows 下用记事本另存的文件可能带 BOM，json.loads 会直接报错
     text = raw.lstrip("\ufeff").strip()
     try:
@@ -56,16 +63,14 @@ def parse_preset(raw: str) -> ParsedPreset:
     blocks: list[PresetBlock] = []
     skipped: list[str] = []
 
-    for identifier, enabled in _read_order(data, prompts):
+    for identifier, preset_enabled in _read_order(data, prompts):
         item = by_id.get(identifier)
         if item is None:
             continue
 
         # 用条目名做提示，不要用 identifier：冻结提示里出现的是一串 UUID，用户看不懂
         label = str(item.get("name") or identifier)
-        if not enabled:
-            skipped.append(f"{label}（未启用）")
-            continue
+        
         if item.get("marker"):
             # 世界书、角色卡、聊天记录等占位符，正文由酒馆运行时填
             skipped.append(f"{label}（占位符，需要角色卡/世界书）")
@@ -86,11 +91,18 @@ def parse_preset(raw: str) -> ParsedPreset:
             skipped.append(f"{label}（role={role}，是伪助手锚点）")
             continue
 
+        # 用户覆盖优先；没覆盖就跟随预设
+        effective = overrides.get(identifier, preset_enabled)
+
+
         blocks.append(
             PresetBlock(
                 identifier=identifier,
                 name=str(item.get("name") or identifier),
                 content=_expand(content),
+                default_enabled=preset_enabled,
+                enabled=effective,
+                
             )
         )
 
@@ -99,6 +111,12 @@ def parse_preset(raw: str) -> ParsedPreset:
             "没解析出任何系统提示词：这个预设的内容可能全是角色卡占位符，"
             "或者所有条目都被关掉了"
         )
+
+    kept = [block for block in blocks if block.enabled]
+    if not kept:
+        # 允许关到只剩一条，但不允许全关：空 system 等于没有预设
+        raise PresetError("至少要保留一条条目，全部关闭等于没启用预设")
+        
 
     merged = "\n\n".join(block.content for block in blocks).strip()
     if len(merged) > MAX_PRESET_CHARS:

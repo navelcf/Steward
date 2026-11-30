@@ -34,6 +34,24 @@ export type PresetImportResult = PromptPreset & {
     skipped: string[];
 };
 
+// 预设里的一个候选条目
+export type PresetBlock = {
+    identifier: string;
+    name: string;
+    chars: number;
+    // 实际是否生效（套过用户覆盖之后）
+    enabled: boolean;
+    // 预设里的默认状态；false 表示作者默认关着，用户可以手动打开
+    default_enabled: boolean;
+};
+
+// 详情：候选清单 + 用户覆盖表 + 当前生效字数
+export type PresetDetail = PromptPreset & {
+    chars: number;
+    blocks: PresetBlock[];
+    overrides: Record<string, boolean>;
+};
+
 export type MessageRole = "user" | "assistant" | "tool" | "system";
 
 // 检索引用；字段来自 retrieve_sources() 的返回。
