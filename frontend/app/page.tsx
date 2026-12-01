@@ -204,6 +204,7 @@ export default function WorkspacePage() {
                         id: tempId(),
                         role: "assistant",
                         content: "",
+                        reasoning: "",
                         created_at: new Date().toISOString(),
                         waiting: true,
                         run_id: lastUser?.run_id ?? null,
@@ -252,6 +253,15 @@ export default function WorkspacePage() {
                             prev.map((item) =>
                                 item.id === assistantId
                                     ? { ...item, content: item.content + delta, streaming: true, waiting: false }
+                                    : item
+                            )
+                        );
+                    } else if (evt.event === "reasoning") {
+                        const delta = evt.data.delta;
+                        setMessages((prev) =>
+                            prev.map((item) =>
+                                item.id === assistantId
+                                    ? { ...item, reasoning: (item.reasoning ?? "") + delta, streaming: true }
                                     : item
                             )
                         );
@@ -376,7 +386,15 @@ export default function WorkspacePage() {
         setMessages((prev) => [
             ...prev,
             { id: tempId(), role: "user", content: text, created_at: now },
-            { id: assistantId, role: "assistant", content: "", created_at: now, streaming: true, startedAt: Date.now() },
+            {
+                id: assistantId,
+                role: "assistant",
+                content: "",
+                reasoning: "",
+                created_at: now,
+                streaming: true,
+                startedAt: Date.now(),
+            },
         ]);
         setResumeTargetId(assistantId);
         setDraft("");
@@ -543,6 +561,22 @@ export default function WorkspacePage() {
     const handleToggleMemory = useCallback(async (enabled: boolean) => {
         try {
             setUser(await updateSettings({ memory_enabled: enabled }));
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "设置保存失败");
+        }
+    }, []);
+
+    const handleToggleThinking = useCallback(async (enabled: boolean) => {
+        try {
+            setUser(await updateSettings({ thinking_enabled: enabled }));
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "设置保存失败");
+        }
+    }, []);
+
+    const handleChangeEffort = useCallback(async (effort: "low" | "high" | "max") => {
+        try {
+            setUser(await updateSettings({ reasoning_effort: effort }));
         } catch (err) {
             setError(err instanceof Error ? err.message : "设置保存失败");
         }
@@ -814,6 +848,10 @@ export default function WorkspacePage() {
                     onAttach={(file) => void handleAttach(file)}
                     onRemoveAttachment={() => setAttachment(null)}
                     onStop={handleStop}
+                    thinkingEnabled={user?.thinking_enabled ?? false}
+                    reasoningEffort={user?.reasoning_effort ?? "high"}
+                    onToggleThinking={handleToggleThinking}
+                    onChangeEffort={handleChangeEffort}
                     placeholder={
                         pendingApprovals.length > 0
                             ? "先处理上面的审批卡，再继续提问…"

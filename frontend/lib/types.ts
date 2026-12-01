@@ -6,6 +6,9 @@ export type User = {
     display_name: string | null;
     // 跨会话记忆总开关；老后端可能没有这个字段，读取时用 ?? false 兜底
     memory_enabled: boolean;
+    // 思考模式；强度只在开启时生效
+    thinking_enabled: boolean;
+    reasoning_effort: "low" | "high" | "max";
 };
 
 // 预设的生效方式：assistant = 叠加在能力块之上；roleplay = 只用预设。
@@ -77,6 +80,8 @@ export type ChatMessage = {
     waiting?: boolean;
     // 本轮开始时间戳，用来显示「已思考 2.4s」。
     startedAt?: number;
+    // 模型的思考内容；只在开启思考模式时有值
+    reasoning?: string | null;
 };
 
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "expired";
@@ -114,6 +119,7 @@ export type DonePayload = {
 
 export type StreamEvent =
     | { event: "message"; data: { delta: string } }
+    | { event: "reasoning"; data: { delta: string } }
     | { event: "additional_info"; data: { sources: Source[] } }
     | { event: "interrupt"; data: ApprovalCardData }
     | { event: "error"; data: { message: string } }

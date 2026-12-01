@@ -45,6 +45,11 @@ class Message(Base, CreatedAtMixin):
     # `run_id` = “这一次运行的编号”
     # 这就是可回放的关键！
 
+    # 思考内容；不参与下一轮上下文，只用于展示
+    reasoning: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+
     __table_args__ = (
         # `__table_args__` 这个名字不能改。它是 SQLAlchemy 约定好的。
         Index("idx_messages_user_thread_id", "user_id", "thread_id", "id"),

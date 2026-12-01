@@ -11,6 +11,7 @@ from steward.modules.chat.deps import get_owned_thread
 from steward.modules.chat.schemas import ChatIn
 from steward.modules.chat.service import event_stream
 from steward.modules.thread.models import ChatThread
+from steward.infra.llm import pick_model
 
 # prefix 写全；main.py 里 include_router 不要再叠 prefix。
 router = APIRouter(prefix="/api/v1/chat", tags=["chat"])
@@ -26,10 +27,20 @@ async def chat_stream(
     current_user: User = Depends(get_current_user),
 ) -> AsyncGenerator[ServerSentEvent, None]:
     del thread
+
+    # 本轮用哪个模型：由用户的思考开关 + 强度决定。
+    # pick_model 保证一定返回已建好的实例，不会返回 None。
+    model = pick_model(
+        request.app.state,
+        current_user.thinking_enabled,
+        current_user.reasoning_effort,
+    )
+
     async for event in event_stream(request,
                                     body.thread_id, 
                                     body.message,
                                     body.file_id, 
                                     current_user.id,
+                                    model=model,
                                     memory_enabled=current_user.memory_enabled,):
         yield event

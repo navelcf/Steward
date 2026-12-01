@@ -193,10 +193,13 @@ class AuthService:
 
     # 改用户偏好；只允许改白名单里的字段
     async def update_settings(self, user: User, body: UserSettingsIn) -> User:
-        user.memory_enabled = body.memory_enabled
+        if body.memory_enabled is not None:
+            user.memory_enabled = body.memory_enabled
+        if body.thinking_enabled is not None:
+            user.thinking_enabled = body.thinking_enabled
+        if body.reasoning_effort is not None:
+            user.reasoning_effort = body.reasoning_effort
         await self.session.commit()
-        # users 表带 updated_at + onupdate=func.now()：
-        # UPDATE 后这一列会过期，不 refresh 的话序列化时读它会触发 MissingGreenlet，
-        # 接口直接 500。预设那次踩过同一个坑。
+        # 注意这里必须 refresh，否则返回的 user 还是旧数据，会过期
         await self.session.refresh(user)
         return user

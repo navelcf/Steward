@@ -39,6 +39,13 @@ class User(Base, CreatedAtMixin, UpdatedAtMixin):
     memory_enabled: Mapped[bool] = mapped_column(
         Boolean, default=False, server_default="false", nullable=False
     )
+    
+    thinking_enabled: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
+    reasoning_effort: Mapped[str] = mapped_column(
+        String(10), default="high", server_default="high", nullable=False
+    )
 
 
 # 注册验证码；只存哈希，不存明文。

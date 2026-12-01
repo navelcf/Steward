@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Check, Copy, FileText, GitBranch, Loader2, UserRound } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Brain, Check, ChevronDown, Copy, FileText, GitBranch, Loader2, UserRound } from "lucide-react";
 import BrandMark from "./BrandMark";
 import Markdown from "./Markdown";
 import type { ChatMessage as ChatMessageType } from "@/lib/types";
 import { formatClock, formatElapsed } from "@/lib/format";
 import { normalizeSources } from "@/lib/api";
+import { splitPresetOutput, type OutputBlock } from "@/lib/presetOutput";
 import { cn } from "@/lib/cn";
 
 type Props = {
@@ -39,15 +40,99 @@ function ThinkingRow({ startedAt }: { startedAt: number }) {
     );
 }
 
+// 模型的思考内容：流式时自动展开，正文开始输出后自动收起。
+function ReasoningBlock({ reasoning, streaming }: { reasoning: string; streaming: boolean }) {
+    const [override, setOverride] = useState<boolean | null>(null);
+    const open = override ?? streaming;
+
+    return (
+        <div className="mb-2 rounded-lg border border-dashed bg-muted/30 px-2 py-1.5">
+            <button
+                type="button"
+                onClick={() => setOverride(!open)}
+                className="flex w-full items-center gap-1.5 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+            >
+                {streaming ? <Loader2 className="size-3 animate-spin" /> : <Brain className="size-3" />}
+                <span>{streaming ? "思考中…" : `思考过程 · ${reasoning.length} 字`}</span>
+                <ChevronDown className={cn("ml-auto size-3 transition-transform", open && "rotate-180")} />
+            </button>
+            {open && (
+                <pre className="scroll-slim mt-1.5 max-h-52 overflow-y-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-muted-foreground">
+                    {reasoning}
+                </pre>
+            )}
+        </div>
+    );
+}
+
+// 预设写作类模型会把「规划/审稿」也写进正文。这里把它们收进折叠区，
+// 正文只留 <main> 的内容；想核对原文随时能展开。
+function InternalOutput({ blocks, raw }: { blocks: OutputBlock[]; raw: string }) {
+    const [open, setOpen] = useState(false);
+    const [showRaw, setShowRaw] = useState(false);
+
+    return (
+        <div className="mt-3 border-t border-dashed pt-2">
+            <div className="flex items-center gap-2">
+                <button
+                    type="button"
+                    onClick={() => setOpen((value) => !value)}
+                    className="inline-flex items-center gap-1 rounded-full border bg-muted/40 px-2 py-0.5 text-[10px] text-muted-foreground transition-colors hover:text-foreground"
+                >
+                    <ChevronDown className={cn("size-3 transition-transform", open && "rotate-180")} />
+                    内部过程 · {blocks.length} 段
+                </button>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setOpen(true);
+                        setShowRaw((value) => !value);
+                    }}
+                    className="text-[10px] text-muted-foreground underline underline-offset-2 transition-colors hover:text-foreground"
+                >
+                    {showRaw ? "看拆分" : "看原文"}
+                </button>
+            </div>
+
+            {open &&
+                (showRaw ? (
+                    <pre className="scroll-slim mt-2 max-h-72 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-muted/30 p-2 text-[11px] leading-relaxed text-muted-foreground">
+                        {raw}
+                    </pre>
+                ) : (
+                    <div className="mt-2 space-y-2">
+                        {blocks.map((block, index) => (
+                            <div key={`${block.tag}-${index}`} className="rounded-lg bg-muted/30 p-2">
+                                <p className="mb-1 text-[10px] font-medium text-muted-foreground">{block.label}</p>
+                                <pre className="scroll-slim max-h-48 overflow-y-auto whitespace-pre-wrap break-words text-[11px] leading-relaxed text-muted-foreground">
+                                    {block.text}
+                                </pre>
+                            </div>
+                        ))}
+                    </div>
+                ))}
+        </div>
+    );
+}
+
 export default function ChatMessage({ message, activeSourceId, onCite, onOpenSources, onOpenTrace }: Props) {
     const [copied, setCopied] = useState(false);
     const sources = normalizeSources(message.sources);
+    // 助手消息里可能带 <delivery>/<main>/<review_cot>/<tail>，正文只取 main
+    const output = useMemo(
+        () =>
+            message.role === "assistant"
+                ? splitPresetOutput(message.content, message.streaming)
+                : { body: message.content, extras: [] as OutputBlock[], cleaned: false },
+        [message.role, message.content, message.streaming]
+    );
     const isUser = message.role === "user";
     const isSystem = message.role === "system";
 
     async function copy() {
         try {
-            await navigator.clipboard.writeText(message.content);
+            // 复制正文而不是原文：用户要的是故事，不是 <delivery> 标签
+            await navigator.clipboard.writeText(output.body);
             setCopied(true);
             window.setTimeout(() => setCopied(false), 1600);
         } catch {
@@ -109,14 +194,22 @@ export default function ChatMessage({ message, activeSourceId, onCite, onOpenSou
                         <ThinkingRow startedAt={message.startedAt} />
                     ) : (
                         <div className={cn(message.streaming && "stream-caret")}>
+                            {message.reasoning ? (
+                                <ReasoningBlock
+                                    reasoning={message.reasoning}
+                                    streaming={Boolean(message.streaming && !message.content)}
+                                />
+                            ) : null}
                             <Markdown
-                                content={message.content}
+                                content={output.body}
                                 sources={sources}
                                 activeSourceId={activeSourceId}
                                 onCite={onCite}
                             />
                         </div>
                     )}
+
+                    {output.extras.length > 0 && <InternalOutput blocks={output.extras} raw={message.content} />}
 
                     {message.waiting && !message.content && (
                         <p className="mt-2 text-xs text-muted-foreground">

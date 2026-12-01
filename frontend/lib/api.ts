@@ -152,7 +152,11 @@ export function getMe(): Promise<User> {
 }
 
 // 只改传了的字段；目前只有记忆开关
-export function updateSettings(payload: { memory_enabled: boolean }): Promise<User> {
+export function updateSettings(payload: {
+    memory_enabled?: boolean;
+    thinking_enabled?: boolean;
+    reasoning_effort?: "low" | "high" | "max";
+}): Promise<User> {
     return request<User>("/api/v1/auth/me/settings", {
         method: "PATCH",
         body: JSON.stringify(payload),
@@ -241,6 +245,7 @@ type MessageListResponse = {
         thread_id: string;
         role: string;
         content: string;
+        reasoning: string | null;
         sources: Source[] | null;
         run_id: string | null;
         created_at: string;
@@ -256,6 +261,7 @@ export async function listMessages(threadId: string, limit = 200): Promise<{ ite
             id: String(row.id),
             role: row.role === "user" || row.role === "assistant" || row.role === "tool" ? row.role : "assistant",
             content: row.content,
+            reasoning: row.reasoning ?? null,
             created_at: row.created_at,
             sources: row.sources,
             run_id: row.run_id,

@@ -6,6 +6,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, EmailStr, Field
 
+from typing import Literal
+
 
 # 注册入参；密码长度在入口就卡住，别等写到库里才发现问题。
 class RegisterIn(BaseModel):
@@ -35,6 +37,8 @@ class UserOut(BaseModel):
     email: str
     display_name: str | None
     memory_enabled: bool          # 新增
+    thinking_enabled: bool = False          # 新增
+    reasoning_effort: str = "high"          # 新增
 
     model_config = {"from_attributes": True}
 
@@ -56,7 +60,10 @@ class SendCodeOut(BaseModel):
 
 # 目前只有记忆开关；以后加别的偏好就往这里加字段
 class UserSettingsIn(BaseModel):
-    memory_enabled: bool
+    # 都为 None 表示不改，PATCH 只更新传了的字段
+    memory_enabled: bool | None = None
+    thinking_enabled: bool | None = None
+    reasoning_effort: Literal["low", "high", "max"] | None = None
 
 
 

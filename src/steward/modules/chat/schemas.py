@@ -19,6 +19,7 @@ class MessageOut(BaseModel):
     thread_id: str
     role: str
     content: str
+    reasoning: str | None = None
     sources: list[dict] | None
     run_id: str | None
     created_at: datetime

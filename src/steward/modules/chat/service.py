@@ -43,6 +43,8 @@ from steward.modules.memory.service import MemoryService, write_memory_in_backgr
 
 from steward.modules.preset.service import PresetService
 
+from langchain_core.language_models import BaseChatModel
+
 logger = get_logger(__name__)
 
 # 后台任务集合：只为了持有引用，防止任务被 GC 掉。
@@ -155,6 +157,7 @@ async def event_stream(
     resume: Command | None = None,
     note_id: str | None = None,
     memory_enabled: bool = False,   # 新增；默认关，漏传也不会偷偷花钱
+    model: BaseChatModel | None = None,
 ) -> AsyncGenerator[ServerSentEvent, None]:
     factory = request.app.state.db_session_factory
     # 本轮 run_id 与 step 起点；轨迹的每一行都挂在它下面。
@@ -213,6 +216,7 @@ async def event_stream(
     # 段 2：流式调 Agent，这段时间不持有任何数据库连接。
     # 段 2：流式调 Agent，这段时间不持有任何数据库连接。
     buffer: list[str] = []
+    reasoning_parts: list[str] = []
     # 本轮引用：模型可能调多次检索，按 source_id 去重后累积。
     sources: list[dict] = []
     seen_refs: set[str] = set()
@@ -228,7 +232,7 @@ async def event_stream(
                 only={"get_current_time"} if roleplay else None,
             )
         agent = build_agent(
-            request.app.state.chat_model,
+            model or request.app.state.chat_model,
             tools,
             request.app.state.checkpointer,
             interrupt_on,
@@ -242,7 +246,17 @@ async def event_stream(
             key = event.get("run_id", "")  # ← 事件 run_id，只当秒表的 key
 
             if kind == "on_chat_model_stream":
-                delta = event["data"]["chunk"].content
+                chunk = event["data"]["chunk"]
+
+                # 思考增量：换 ChatDeepSeek 之后才有这个字段；
+                # 没开思考、或换成别的模型时会取到 None，直接跳过。
+                think = (getattr(chunk, "additional_kwargs", None) or {}).get("reasoning_content")
+                if isinstance(think, str) and think:
+                    reasoning_parts.append(think)
+                    yield _sse("reasoning", {"delta": think})
+
+                delta = chunk.content
+
                 if isinstance(delta, str) and delta:
                     buffer.append(delta)
                     yield _sse("message", {"delta": delta})
@@ -416,6 +430,7 @@ async def event_stream(
                 user_id=user_id,
                 role="assistant",
                 content="".join(buffer),
+                reasoning="".join(reasoning_parts) or None,
                 run_id=run_id,
                 # 没有引用就存 NULL，不存空列表：前端判空只需一种写法。
                 sources=sources or None,
