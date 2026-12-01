@@ -13,6 +13,7 @@ from steward.modules.preset.parser import ParsedPreset, parse_preset
 from steward.modules.preset.repository import PresetRepository
 from steward.modules.thread.models import ChatThread
 
+from steward.modules.preset.regex_clean import TextRule, collect_rules
 
 class PresetNotFoundError(Exception):
     pass
@@ -31,6 +32,7 @@ def _dump(raw: dict) -> str:
 class PromptBinding:
     text: str | None = None
     mode: str = "assistant"
+    preset_id: int | None = None
 
 
 class PresetService:
@@ -80,7 +82,7 @@ class PresetService:
 
         preset = await self.repo.get_owned(preset_id, user_id)
         # 指向别人的 id 或已被删除：都当作「没设预设」，不泄露、不报错
-        return PromptBinding(text=preset.content if preset else None, mode=mode)
+        return PromptBinding(text=preset.content if preset else None, mode=mode, preset_id=preset_id)
 
     
     # 取详情：按当前 overrides 重算，返回全部候选
@@ -117,3 +119,10 @@ class PresetService:
         # UPDATE 后该列过期，不 refresh 序列化时会炸 MissingGreenlet
         await self.session.refresh(row)
         return row, parsed
+
+    # 取这份预设里可执行的文本正则；没有就返回空列表
+    async def regex_rules(self, preset_id: int, user_id: int) -> list[TextRule]:
+        row = await self.repo.get_owned(preset_id, user_id)
+        if row is None:
+            return []
+        return collect_rules(row.raw_json or {})

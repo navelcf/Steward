@@ -48,6 +48,9 @@ class Message(Base, CreatedAtMixin):
     # 思考内容；不参与下一轮上下文，只用于展示
     reasoning: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # 按预设正则清洗后的显示文本；NULL 表示没清洗过（老消息或没预设）
+    display_content: Mapped[str | None] = mapped_column(Text, nullable=True)
+
 
 
     __table_args__ = (

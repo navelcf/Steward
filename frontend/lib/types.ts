@@ -82,6 +82,8 @@ export type ChatMessage = {
     startedAt?: number;
     // 模型的思考内容；只在开启思考模式时有值
     reasoning?: string | null;
+    // 按预设正则清洗后的显示文本；为空表示没清洗过
+    displayContent?: string | null;
 };
 
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "expired";
@@ -115,6 +117,7 @@ export type DonePayload = {
     sources?: number;
     interrupted?: boolean;
     cards?: number;
+    display_content?: string | null;
 };
 
 export type StreamEvent =

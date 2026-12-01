@@ -117,14 +117,18 @@ function InternalOutput({ blocks, raw }: { blocks: OutputBlock[]; raw: string })
 
 export default function ChatMessage({ message, activeSourceId, onCite, onOpenSources, onOpenTrace }: Props) {
     const [copied, setCopied] = useState(false);
+    // 清洗后的文本是默认显示；这里允许临时切回原文
+    const [showRaw, setShowRaw] = useState(false);
     const sources = normalizeSources(message.sources);
+    // 有清洗结果就用清洗结果，否则用原文
+    const source = showRaw ? message.content : (message.displayContent ?? message.content);
     // 助手消息里可能带 <delivery>/<main>/<review_cot>/<tail>，正文只取 main
     const output = useMemo(
         () =>
             message.role === "assistant"
-                ? splitPresetOutput(message.content, message.streaming)
-                : { body: message.content, extras: [] as OutputBlock[], cleaned: false },
-        [message.role, message.content, message.streaming]
+                ? splitPresetOutput(source, message.streaming)
+                : { body: source, extras: [] as OutputBlock[], cleaned: false },
+        [message.role, source, message.streaming]
     );
     const isUser = message.role === "user";
     const isSystem = message.role === "system";
@@ -175,6 +179,16 @@ export default function ChatMessage({ message, activeSourceId, onCite, onOpenSou
                 <div className="mb-1 flex items-center gap-2 text-[11px] text-muted-foreground">
                     <span className="font-medium text-foreground/80">Steward</span>
                     <span>{formatClock(message.created_at)}</span>
+                    {message.displayContent && message.displayContent !== message.content && (
+                        <button
+                            type="button"
+                            onClick={() => setShowRaw((value) => !value)}
+                            className="rounded-full border px-1.5 py-0.5 text-[10px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+                            title="预设正则会改写显示文本；这里可以切回模型原文"
+                        >
+                            {showRaw ? "看清洗版" : "已按预设清洗 · 看原文"}
+                        </button>
+                    )}
                     {message.streaming && (
                         <span className="inline-flex items-center gap-1 text-running">
                             <Loader2 className="size-3 animate-spin" />

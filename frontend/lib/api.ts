@@ -246,6 +246,7 @@ type MessageListResponse = {
         role: string;
         content: string;
         reasoning: string | null;
+        display_content: string | null;
         sources: Source[] | null;
         run_id: string | null;
         created_at: string;
@@ -262,6 +263,7 @@ export async function listMessages(threadId: string, limit = 200): Promise<{ ite
             role: row.role === "user" || row.role === "assistant" || row.role === "tool" ? row.role : "assistant",
             content: row.content,
             reasoning: row.reasoning ?? null,
+            displayContent: row.display_content ?? null,
             created_at: row.created_at,
             sources: row.sources,
             run_id: row.run_id,

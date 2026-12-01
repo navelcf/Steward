@@ -298,6 +298,7 @@ export default function WorkspacePage() {
                                           streaming: false,
                                           waiting: interrupted ? true : false,
                                           run_id: runId ?? item.run_id,
+                                          displayContent: evt.data.display_content ?? item.displayContent ?? null,
                                       }
                                     : item
                             )

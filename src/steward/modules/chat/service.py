@@ -45,6 +45,9 @@ from steward.modules.preset.service import PresetService
 
 from langchain_core.language_models import BaseChatModel
 
+from steward.modules.preset.regex_clean import clean_text
+
+
 logger = get_logger(__name__)
 
 # 后台任务集合：只为了持有引用，防止任务被 GC 掉。
@@ -423,6 +426,21 @@ async def event_stream(
 
     # 段 3：只有成功走完整个流，才把完整回答落库（API 契约，不是给模型看的）。
     message_id: int | None = None
+    full_text = "".join(buffer)
+
+    # 显示层清洗：原文进 content，清洗结果进 display_content。
+    # 失败一律当"没清洗"，绝不让正则问题影响落库。
+    display_text: str | None = None
+    if full_text and binding.preset_id is not None:
+        try:
+            async with factory() as session:
+                rules = await PresetService(session).regex_rules(binding.preset_id, user_id)
+            if rules:
+                display_text = clean_text(full_text, rules)
+        except Exception:
+            logger.exception("预设正则清洗失败，保留原文", preset_id=binding.preset_id)
+
+
     try:
         async with factory() as session:
             row = Message(
@@ -430,6 +448,7 @@ async def event_stream(
                 user_id=user_id,
                 role="assistant",
                 content="".join(buffer),
+                display_content=display_text,
                 reasoning="".join(reasoning_parts) or None,
                 run_id=run_id,
                 # 没有引用就存 NULL，不存空列表：前端判空只需一种写法。
@@ -469,7 +488,17 @@ async def event_stream(
     # 引用单独一个事件（方案 5.5 的事件顺序：message* -> additional_info -> done）。
     if sources:
         yield _sse("additional_info", {"sources": sources})
-    yield _sse("done", {"ok": True, "run_id": run_id, "message_id": message_id, "sources": len(sources)})
+    yield _sse(
+        "done",
+        {
+            "ok": True,
+            "run_id": run_id,
+            "message_id": message_id,
+            "sources": len(sources),
+            # 前端拿到就替换显示，不用刷新
+            "display_content": display_text,
+        },
+    )
     await collector.flush(factory)
 
 

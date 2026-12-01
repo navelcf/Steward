@@ -20,6 +20,7 @@ class MessageOut(BaseModel):
     role: str
     content: str
     reasoning: str | None = None
+    display_content: str | None = None
     sources: list[dict] | None
     run_id: str | None
     created_at: datetime
