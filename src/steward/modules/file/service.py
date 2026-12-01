@@ -17,8 +17,14 @@ logger = get_logger(__name__)
 STORAGE_ROOT = (APP_ROOT / "storage").resolve()  # 保存路径
 MAX_FILE_SIZE = 50 * 1024 * 1024
 CHUNK_SIZE = 1024 * 1024
-ALLOWED_SUFFIXES = {".docx", ".pdf", ".md", ".txt"}
 TOKEN_FACTOR = 0.75
+
+# 图片文件常量
+IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
+# 文档 50MB，图片收紧到 10MB：base64 后膨胀 1/3，再大请求体就很慢了
+IMAGE_MAX_SIZE = 10 * 1024 * 1024
+ALLOWED_SUFFIXES = {".docx", ".pdf", ".md", ".txt"} | IMAGE_SUFFIXES
+
 
 
 # 业务异常；router 负责把它们翻成 HTTP 状态码，service 自己不认识 HTTP。
@@ -43,6 +49,20 @@ def extract_text(path: Path, suffix: str) -> str:
         return "\n".join((page.extract_text() or "") for page in PdfReader(str(path)).pages)
         # 加密页或者图片页返回none
     return path.read_text(encoding="utf-8", errors="ignore")
+
+
+# 不信任后缀和 Content-Type，只看文件头。图片格式由模型侧再判一次。
+def _looks_like_image(head: bytes, suffix: str) -> bool:
+    if suffix == ".png":
+        return head.startswith(b"\x89PNG\r\n\x1a\n")
+    if suffix in (".jpg", ".jpeg"):
+        return head.startswith(b"\xff\xd8\xff")
+    if suffix == ".gif":
+        return head.startswith((b"GIF87a", b"GIF89a"))
+    if suffix == ".webp":
+        return head[:4] == b"RIFF" and head[8:12] == b"WEBP"
+    return False
+
 
 
 # 上传主流程：校验后缀 -> 生成安全文件名 -> 分块落盘 -> 抽文本 -> 返回元数据。
@@ -70,32 +90,39 @@ async def save_upload(file: UploadFile, user_id: int) -> FileOut:
 
     size = 0
     created = False
+    is_image = suffix in IMAGE_SUFFIXES
+    limit = IMAGE_MAX_SIZE if is_image else MAX_FILE_SIZE
     try:
         # "xb" 是独占创建：万一 uuid 撞了已存在的文件，直接失败而不是覆盖别人的数据。
-        # 这真是魔了，前面user_id不撞？感觉是无效校验。
         with target.open("xb") as out:
             created = True
             while chunk := await file.read(CHUNK_SIZE):
                 size += len(chunk)
-                # `:=` 叫海象运算符。它的作用是 "赋值并返回赋值结果"。
-                # 每块先累加 `size`、超限立刻抛，再 `write`。所以超限那一块不会被写进去。
-                if size > MAX_FILE_SIZE:
-                    raise FileTooLargeError("文件超过 50MB")
-                out.write(chunk)  #  最后才写
-        text = extract_text(target, suffix)  # 抽文本
-    except FileTooLargeError:
+                if size > limit:
+                    raise FileTooLargeError(
+                        "图片超过 10MB" if is_image else "文件超过 50MB"
+                    )
+                out.write(chunk)
+
+        if is_image:
+            with target.open("rb") as fh:
+                head = fh.read(16)
+            if not _looks_like_image(head, suffix):
+                raise UnsupportedFileError("图片内容与后缀不符")
+            text = ""  # 图片不抽文本，交给多模态消息
+        else:
+            text = extract_text(target, suffix)
+    except (FileTooLargeError, UnsupportedFileError):
         if created:
             target.unlink(missing_ok=True)
-            # 删掉！
-            # `missing_ok=True` 意思是 "文件不存在也不报错"
         raise
     except Exception as exc:
-        # 解析失败等其它异常：只删本次刚创建的半成品，别动已存在的文件。
-        if created:  # 真撞上了这里也不会执行，不会删别人的数据。
+        if created:
             target.unlink(missing_ok=True)
         raise RuntimeError("文件解析失败") from exc
     finally:
         await file.close()
+
 
     char_count = len(text)
     token_estimate = int(char_count * TOKEN_FACTOR)  # int向下取整，尽可能少报
@@ -114,4 +141,5 @@ async def save_upload(file: UploadFile, user_id: int) -> FileOut:
         size=size,
         char_count=char_count,
         token_estimate=token_estimate,
+        kind="image" if is_image else "document",
     )

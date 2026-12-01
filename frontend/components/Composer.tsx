@@ -25,7 +25,7 @@ type Props = {
     onChangeEffort: (effort: "low" | "high" | "max") => void;
 };
 
-const ACCEPT = ".pdf,.docx,.md,.txt";
+const ACCEPT = ".pdf,.docx,.md,.txt,image/png,image/jpeg,image/webp,image/gif";
 
 const EFFORT_LABEL: Record<"low" | "high" | "max", string> = { low: "低", high: "高", max: "最高" };
 
@@ -178,10 +178,21 @@ export default function Composer({
             >
                 {attachment && (
                     <div className="mx-1 mt-0.5 flex items-center gap-2 rounded-lg border bg-muted/60 px-2.5 py-1.5 text-xs">
-                        <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+                        {attachment.previewUrl ? (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                                src={attachment.previewUrl}
+                                alt={attachment.filename}
+                                className="size-9 shrink-0 rounded object-cover"
+                            />
+                        ) : (
+                            <FileText className="size-3.5 shrink-0 text-muted-foreground" />
+                        )}
                         <span className="min-w-0 flex-1 truncate font-medium">{attachment.filename}</span>
                         <span className="shrink-0 text-[10px] text-muted-foreground">
-                            {formatBytes(attachment.size)} · 约 {formatNumber(attachment.token_estimate)} tokens
+                            {attachment.previewUrl
+                                ? `图片 · ${formatBytes(attachment.size)}`
+                                : `${formatBytes(attachment.size)} · 约 ${formatNumber(attachment.token_estimate)} tokens`}
                         </span>
                         <button
                             type="button"

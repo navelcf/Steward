@@ -182,4 +182,8 @@ export type UploadedFile = {
     size: number;
     char_count: number;
     token_estimate: number;
+    // 后端返回；老后端没有这个字段时按文档处理
+    kind?: "document" | "image";
+    // 仅前端使用：本地 object URL，用来显示缩略图
+    previewUrl?: string;
 };

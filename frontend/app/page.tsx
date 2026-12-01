@@ -100,6 +100,14 @@ export default function WorkspacePage() {
     const [user, setUser] = useState<User | null>(null);
     const [draft, setDraft] = useState("");
     const [attachment, setAttachment] = useState<UploadedFile | null>(null);
+
+    // 附件换掉/移除时释放本地预览 URL，避免内存泄漏
+    useEffect(() => {
+        const url = attachment?.previewUrl;
+        return () => {
+            if (url) URL.revokeObjectURL(url);
+        };
+    }, [attachment]);
     const [attaching, setAttaching] = useState(false);
     const [resumeTargetId, setResumeTargetId] = useState<string | null>(null);
 
@@ -595,15 +603,20 @@ export default function WorkspacePage() {
     }, [router]);
 
     const handleAttach = useCallback(async (file: File) => {
-        if (file.size > 20 * 1024 * 1024) {
-            setError("文件超过 20MB，请分段提问或先加入知识库");
+        const isImage = file.type.startsWith("image/");
+        const limit = (isImage ? 10 : 20) * 1024 * 1024;
+        if (file.size > limit) {
+            setError(isImage ? "图片超过 10MB" : "文件超过 20MB，请分段提问或先加入知识库");
             return;
         }
         setAttaching(true);
         setError("");
         try {
             const uploaded = await uploadFile(file);
-            setAttachment(uploaded);
+            // 图片用本地 object URL 做缩略图，不再请求一次后端
+            setAttachment(
+                isImage ? { ...uploaded, kind: "image", previewUrl: URL.createObjectURL(file) } : uploaded
+            );
         } catch (err) {
             setError(err instanceof Error ? err.message : "附件上传失败");
         } finally {

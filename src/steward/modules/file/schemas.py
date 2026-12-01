@@ -12,3 +12,5 @@ class FileOut(BaseModel):
     char_count: int  # 抽出的文本长度
     token_estimate: int  # 粗略 token 估算
     # 这个类是纯出参，不需要 from_attributes=True（不是从 ORM 对象转的）
+    # image 的 char_count 恒为 0，前端据此走缩略图而不是"约 N 字"
+    kind: str = "document"
