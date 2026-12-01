@@ -181,6 +181,8 @@ async def event_stream(
     note_id: str | None = None,
     memory_enabled: bool = False,   # 新增；默认关，漏传也不会偷偷花钱
     model: BaseChatModel | None = None,
+    file_kind: str | None = None,
+    file_name: str | None = None,
 ) -> AsyncGenerator[ServerSentEvent, None]:
     factory = request.app.state.db_session_factory
     # 本轮 run_id 与 step 起点；轨迹的每一行都挂在它下面。
@@ -215,7 +217,21 @@ async def event_stream(
         try:
             async with factory() as session:  # 注意with，用完赶紧关闭
                 await MessageRepository(session).add(
-                    Message(thread_id=thread_id, user_id=user_id, role="user", content=message, run_id=run_id)
+                    Message(
+                        thread_id=thread_id,
+                        user_id=user_id,
+                        role="user",
+                        content=message,
+                        run_id=run_id,
+                        # 附件引用与展示信息；没有 file_id 时三者都置空
+                        attachment_file_id=file_id,
+                        attachment_kind=(
+                            file_kind if file_id and file_kind in ("image", "document") else None
+                        ),
+                        attachment_name=(
+                            (file_name or "").strip()[:255] or None if file_id else None
+                        ),
+                    )
                 )
                 await session.commit()
         except Exception:

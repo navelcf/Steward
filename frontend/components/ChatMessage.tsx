@@ -6,7 +6,7 @@ import BrandMark from "./BrandMark";
 import Markdown from "./Markdown";
 import type { ChatMessage as ChatMessageType } from "@/lib/types";
 import { formatClock, formatElapsed } from "@/lib/format";
-import { normalizeSources } from "@/lib/api";
+import { fetchFileBlob, normalizeSources } from "@/lib/api";
 import { splitPresetOutput, type OutputBlock } from "@/lib/presetOutput";
 import { cn } from "@/lib/cn";
 
@@ -38,6 +38,35 @@ function ThinkingRow({ startedAt }: { startedAt: number }) {
             <span className="font-mono text-[11px] tabular-nums text-muted-foreground/70">{elapsed}</span>
         </div>
     );
+}
+
+// 消息里的图片：先用 file_id 取 blob，再转成本地 URL 给 <img> 用。
+function useAttachmentUrl(fileId?: string | null) {
+    // 带上 fileId 一起存：换消息时不会短暂显示上一张图
+    const [loaded, setLoaded] = useState<{ id: string; url: string } | null>(null);
+
+    useEffect(() => {
+        if (!fileId) return;
+        let cancelled = false;
+        let objectUrl: string | null = null;
+
+        fetchFileBlob(fileId)
+            .then((blob) => {
+                if (cancelled) return;
+                objectUrl = URL.createObjectURL(blob);
+                setLoaded({ id: fileId, url: objectUrl });
+            })
+            .catch(() => {
+                // 取不到就只显示文字，不打断阅读
+            });
+
+        return () => {
+            cancelled = true;
+            if (objectUrl) URL.revokeObjectURL(objectUrl);
+        };
+    }, [fileId]);
+
+    return loaded && loaded.id === fileId ? loaded.url : null;
 }
 
 // 模型的思考内容：流式时自动展开，正文开始输出后自动收起。
@@ -119,6 +148,9 @@ export default function ChatMessage({ message, activeSourceId, onCite, onOpenSou
     const [copied, setCopied] = useState(false);
     // 清洗后的文本是默认显示；这里允许临时切回原文
     const [showRaw, setShowRaw] = useState(false);
+    // 只有图片才去拉二进制；文档不请求，避免白下载一遍 PDF
+    const isImage = message.attachmentKind === "image";
+    const attachmentUrl = useAttachmentUrl(isImage ? message.attachmentFileId : null);
     const sources = normalizeSources(message.sources);
     // 有清洗结果就用清洗结果，否则用原文
     const source = showRaw ? message.content : (message.displayContent ?? message.content);
@@ -160,6 +192,20 @@ export default function ChatMessage({ message, activeSourceId, onCite, onOpenSou
             <div className="fade-up flex justify-end gap-3">
                 <div className="flex max-w-[min(680px,86%)] flex-col items-end gap-1">
                     <div className="rounded-2xl rounded-br-md bg-primary px-4 py-2.5 text-sm leading-relaxed text-primary-foreground shadow-sm">
+                        {isImage && attachmentUrl && (
+                            // eslint-disable-next-line @next/next/no-img-element
+                            <img
+                                src={attachmentUrl}
+                                alt="附件图片"
+                                className="mb-2 max-h-72 max-w-full rounded-lg border border-primary-foreground/20 object-contain"
+                            />
+                        )}
+                        {!isImage && message.attachmentFileId && (
+                            <div className="mb-2 flex max-w-full items-center gap-1.5 rounded-lg border border-primary-foreground/20 bg-primary-foreground/10 px-2 py-1.5 text-[11px]">
+                                <FileText className="size-3.5 shrink-0" />
+                                <span className="truncate">{message.attachmentName ?? "文档附件"}</span>
+                            </div>
+                        )}
                         <p className="whitespace-pre-wrap break-words">{message.content}</p>
                     </div>
                     <span className="pr-1 text-[10px] text-muted-foreground/70">{formatClock(message.created_at)}</span>

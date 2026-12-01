@@ -84,6 +84,10 @@ export type ChatMessage = {
     reasoning?: string | null;
     // 按预设正则清洗后的显示文本；为空表示没清洗过
     displayContent?: string | null;
+    // 这条消息附带的文件；只有 user 消息会有值
+    attachmentFileId?: string | null;
+    attachmentKind?: "image" | "document" | null;
+    attachmentName?: string | null;
 };
 
 export type ApprovalStatus = "pending" | "approved" | "rejected" | "expired";

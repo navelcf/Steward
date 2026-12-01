@@ -247,6 +247,9 @@ type MessageListResponse = {
         content: string;
         reasoning: string | null;
         display_content: string | null;
+        attachment_file_id: string | null;
+        attachment_kind: string | null;
+        attachment_name: string | null;
         sources: Source[] | null;
         run_id: string | null;
         created_at: string;
@@ -264,6 +267,9 @@ export async function listMessages(threadId: string, limit = 200): Promise<{ ite
             content: row.content,
             reasoning: row.reasoning ?? null,
             displayContent: row.display_content ?? null,
+            attachmentFileId: row.attachment_file_id ?? null,
+            attachmentKind: row.attachment_kind === "image" ? "image" : row.attachment_file_id ? "document" : null,
+            attachmentName: row.attachment_name ?? null,
             created_at: row.created_at,
             sources: row.sources,
             run_id: row.run_id,
@@ -359,11 +365,19 @@ export function streamChat(
     threadId: string,
     message: string,
     fileId?: string | null,
+    fileKind?: "image" | "document" | null,
+    fileName?: string | null,
     signal?: AbortSignal
 ): Promise<AsyncGenerator<StreamEvent>> {
     return openStream(
         "/api/v1/chat/stream",
-        { thread_id: threadId, message, file_id: fileId ?? null },
+        {
+            thread_id: threadId,
+            message,
+            file_id: fileId ?? null,
+            file_kind: fileKind ?? null,
+            file_name: fileName ?? null,
+        },
         signal
     );
 }
@@ -405,6 +419,16 @@ export async function uploadFile(file: File, signal?: AbortSignal): Promise<Uplo
     const form = new FormData();
     form.append("file", file);
     return request<UploadedFile>("/api/v1/files", { method: "POST", body: form, signal });
+}
+
+// 取自己的文件二进制；<img src> 带不了 Authorization，只能先取 blob 再转 object URL
+export async function fetchFileBlob(fileId: string): Promise<Blob> {
+    const token = getToken();
+    const response = await fetch(`${API_BASE}/api/v1/files/${fileId}`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : undefined,
+    });
+    if (!response.ok) throw new Error("文件加载失败");
+    return response.blob();
 }
 
 export async function uploadDocument(file: File, signal?: AbortSignal): Promise<DocumentRow> {

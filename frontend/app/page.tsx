@@ -392,9 +392,20 @@ export default function WorkspacePage() {
 
         const assistantId = tempId();
         const now = new Date().toISOString();
+        const fileId = attachment?.file_id ?? null;
+        const fileKind = attachment?.kind ?? (fileId ? "document" : null);
+        const fileName = attachment?.filename ?? null;
         setMessages((prev) => [
             ...prev,
-            { id: tempId(), role: "user", content: text, created_at: now },
+            {
+                id: tempId(),
+                role: "user",
+                content: text,
+                attachmentFileId: fileId,
+                attachmentKind: fileKind,
+                attachmentName: fileName,
+                created_at: now,
+            },
             {
                 id: assistantId,
                 role: "assistant",
@@ -411,14 +422,13 @@ export default function WorkspacePage() {
         setFocusedMessageId(null);
         stickRef.current = true;
 
-        const fileId = attachment?.file_id ?? null;
         setAttachment(null);
 
         const controller = new AbortController();
         abortRef.current = controller;
 
         try {
-            const stream = await streamChat(threadId, text, fileId, controller.signal);
+            const stream = await streamChat(threadId, text, fileId, fileKind, fileName, controller.signal);
             await consume(stream, assistantId);
         } catch (err) {
             if (!isAbortError(err)) {

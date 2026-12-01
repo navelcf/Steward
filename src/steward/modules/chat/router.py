@@ -42,5 +42,7 @@ async def chat_stream(
                                     body.file_id, 
                                     current_user.id,
                                     model=model,
-                                    memory_enabled=current_user.memory_enabled,):
+                                    memory_enabled=current_user.memory_enabled,
+                                    file_kind=body.file_kind,
+                                    file_name=body.file_name,):
         yield event

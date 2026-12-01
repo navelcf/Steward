@@ -51,6 +51,12 @@ class Message(Base, CreatedAtMixin):
     # 按预设正则清洗后的显示文本；NULL 表示没清洗过（老消息或没预设）
     display_content: Mapped[str | None] = mapped_column(Text, nullable=True)
 
+    # 本轮附带的图片/文件；只有 user 消息会有值
+    attachment_file_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    # 附件类型与原始文件名；只有 user 消息会有值
+    attachment_kind: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    attachment_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+
 
 
     __table_args__ = (
