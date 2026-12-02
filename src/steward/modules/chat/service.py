@@ -214,6 +214,10 @@ async def event_stream(
     # 段 1：落 user 消息 -> commit，然后立刻释放连接。
     # 归属校验已挪到 deps.get_owned_thread（依赖层），这里不再重复查。
     if resume is None:
+        # 附件信息只在前端真的传了文件时才记；kind 走白名单，name 截断防超长。
+        # 没 file_id 时三个字段全空，避免出现"有名字没文件"的脏数据。
+        attach_kind = file_kind if (file_id and file_kind in ("image", "document")) else None
+        attach_name = ((file_name or "").strip()[:255] or None) if file_id else None
         try:
             async with factory() as session:  # 注意with，用完赶紧关闭
                 await MessageRepository(session).add(
@@ -223,14 +227,9 @@ async def event_stream(
                         role="user",
                         content=message,
                         run_id=run_id,
-                        # 附件引用与展示信息；没有 file_id 时三者都置空
                         attachment_file_id=file_id,
-                        attachment_kind=(
-                            file_kind if file_id and file_kind in ("image", "document") else None
-                        ),
-                        attachment_name=(
-                            (file_name or "").strip()[:255] or None if file_id else None
-                        ),
+                        attachment_kind=attach_kind,
+                        attachment_name=attach_name,
                     )
                 )
                 await session.commit()

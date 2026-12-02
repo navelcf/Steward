@@ -62,6 +62,9 @@ async def download_file(
     }.get(suffix, "application/octet-stream")
 
     return FileResponse(
+        # `FileResponse` 是 Starlette 写的类，它内部的 `__call__` 大致做的事是
+        # 因此 “服务器向浏览器发送图片数据” 这件事，
+        # 就是那个 while 循环在把 64KB 一块的数据写进 socket。你没看到它，是因为它被封装进了 `FileResponse`。
         path,
         media_type=media_type,
         headers={

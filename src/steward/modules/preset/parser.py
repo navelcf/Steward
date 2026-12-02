@@ -118,7 +118,7 @@ def parse_preset(raw: str, overrides: dict[str, bool] | None = None) -> ParsedPr
         raise PresetError("至少要保留一条条目，全部关闭等于没启用预设")
         
 
-    merged = "\n\n".join(block.content for block in blocks).strip()
+    merged = "\n\n".join(block.content for block in kept).strip()
     if len(merged) > MAX_PRESET_CHARS:
         raise PresetError(
             f"解析后的提示词有 {len(merged)} 字，超过上限 {MAX_PRESET_CHARS}，请先精简再导入"
